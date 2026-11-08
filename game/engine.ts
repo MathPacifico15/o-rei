@@ -334,10 +334,13 @@ export function applyCareerSeasonEvolution(state:CareerState,player:Player,seaso
   },0));
   const random=mulberry32(seed), rating=performance?.rating??prior?.rating??6.5, games=performance?.games??prior?.games??0;
   let points=player.age>=31?0:Math.min(16,Math.max(0,Math.floor(Math.max(0,rating-6)*2+Math.min(2,games/20)+titlePoints*3+(state.mode==='generational'?1:0)+random())));
-  // Quicker development below elite level, while keeping the top end demanding.
+  // Normal careers need a viable climb from the mid-50s. Generational players
+  // retain their head start, but their natural gains taper sooner as OVR rises.
   const currentOvr=computeOvr(player);
-  if(currentOvr<80)points=Math.min(16,Math.round(points*1.45));
-  else if(currentOvr<85)points=Math.min(16,Math.round(points*1.2));
+  const growthMultiplier=state.mode==='generational'
+    ? currentOvr<80?1.2:currentOvr<85?1:currentOvr<90?.8:.55
+    : currentOvr<80?2.3:currentOvr<85?1.6:currentOvr<90?1.1:.7;
+  points=Math.min(16,Math.round(points*growthMultiplier));
   if(currentOvr>=90)points=Math.min(points,12);
   else if(currentOvr>=85)points=Math.min(points,14);
   const initial=points, keys=positionAttributeKeys[player.position];

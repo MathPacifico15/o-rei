@@ -15,7 +15,7 @@
     "dev:local": "vite --config vite.local.config.ts --port 4183",
     "build:local": "vite build --config vite.local.config.ts",
     "typecheck": "tsc --noEmit --incremental false",
-    "test": "node scripts/verify-career-v8.mjs && node scripts/verify-competition-rules.mjs && node scripts/verify-minigame-system.mjs"
+    "test": "node scripts/verify-career-v8.mjs && node scripts/verify-competition-rules.mjs && node scripts/verify-minigame-system.mjs && node scripts/measure-ovr.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
