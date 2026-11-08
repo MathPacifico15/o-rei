@@ -1,0 +1,203 @@
+/* O REI arcade layer. Gameplay geometry stays in the existing arena styles. */
+.arena { --arcade-pitch:#123f32; --arcade-line:#ffffff30; --arcade-gold:#e7c775; --arcade-ball:url('/minigames/arcade-ball.png'); }
+.arena header { border-bottom:1px solid #d9b76a45; padding-bottom:12px; }
+.arena header small { font-size:10px; font-weight:800; }
+.arena-toolbar { border:1px solid #ffffff24; border-radius:12px; padding:8px 10px; background:#081b2399; }
+.arena-toolbar span { flex:1; min-width:140px; font-weight:800; letter-spacing:.05em; }
+.arena-toolbar b { min-width:44px; text-align:center; font-variant-numeric:tabular-nums; color:var(--arcade-gold); }
+.arena-play { position:relative; border:1px solid #ffffff20; border-radius:14px; padding:14px; background:linear-gradient(145deg,#174d3b,#0d2c28); box-shadow:inset 0 0 0 1px #ffffff0c,inset 0 -30px 50px #071e2080; }
+.arena-play::before { content:''; position:absolute; inset:8px; border:1px solid var(--arcade-line); border-radius:7px; pointer-events:none; }
+.arena-play > * { position:relative; }
+.arena-live-feedback { border-left:3px solid var(--arcade-gold); padding:8px 12px; background:#d9b76a13; border-radius:0 8px 8px 0; }
+.arena-result { border:1px solid #d9b76a66; border-radius:14px; padding:24px; background:radial-gradient(circle at 50% 0,#d9b76a25,transparent 70%),#102a2c; }
+.arena-result h3 { font-size:16px; letter-spacing:.09em; color:#f4f0e4; margin:6px 0; }
+.arena-lost h3 { color:#f3b1ae; }
+.arena-phase-tutorial > p:nth-of-type(2) { border-left:3px solid var(--arcade-gold); padding:10px 12px; background:#d9b76a15; }
+.arcade-brief { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:12px 14px; border:1px solid #d9b76a77; border-radius:10px; background:linear-gradient(120deg,#174733,#102d31); }
+.arcade-brief span { color:#f0d48c; font-size:10px; font-weight:900; letter-spacing:.14em; }
+.arcade-brief strong { flex:1; min-width:190px; color:#fff7df; font-size:16px; }
+.arcade-brief small { color:#bfd6c9; font-size:10px; letter-spacing:.09em; }
+.arcade-cup-reveal { display:flex; justify-content:center; gap:12px; margin:12px auto; }
+.arcade-cup-reveal span { display:grid; gap:4px; min-width:96px; padding:9px; border:1px solid #d9b76a88; border-radius:8px; background:#173a32; color:#f2d9a2; font-size:10px; letter-spacing:.1em; }
+.arcade-cup-reveal b { color:#fff; font-size:24px; }
+.arcade-result-track { position:relative; height:22px; margin:20px 8px; border:1px solid #cedace; border-radius:12px; background:#09251f; }
+.arcade-result-track i { position:absolute; height:100%; border-radius:10px; background:#ca6158; }
+.arena-mode-goldZone .arcade-result-track i { background:#e7c775; }
+.arcade-result-track b { position:absolute; top:-5px; height:30px; width:4px; background:#fff; box-shadow:0 0 8px #fff; transform:translateX(-50%); }
+
+/* Tactical board and keypad. */
+.arena-mode-code .arena-play { background:repeating-linear-gradient(0deg,#122d2a 0 27px,#32594b 28px),#12342c; }
+.arena-mode-code .arena-code,.arena-mode-code .arena-code-reveal { border:2px solid #d9b76a; border-radius:10px; background:#09231e; padding:14px; box-shadow:0 8px 0 #071a17; }
+.arena-mode-code .arena-code::before { content:'JOGADA SECRETA  /  MEMORIZE'; display:block; font:800 10px sans-serif; letter-spacing:.12em; color:#b9cfb7; }
+.arena-mode-code .arena-grid { max-width:300px; gap:6px; }
+.arena-mode-code .arena-grid button { aspect-ratio:auto; min-height:48px; background:#193d36; }
+
+/* Training cones: their DOM identity moves with the hidden ball. */
+.arena-cups { background:repeating-linear-gradient(90deg,#ffffff0b 0 1px,transparent 1px 25%),linear-gradient(#174d3b,#0b342c); border-radius:12px; }
+.arcade-pitch-line { position:absolute; inset:80% 7% 10%; border-top:2px dashed #e7c77566; pointer-events:none; }
+.arena-cup-shape { inset:27px 18% 9px; border-radius:45% 45% 20% 20%; background:linear-gradient(90deg,#a74619,#f19435 45%,#9e4319); clip-path:polygon(45% 0,55% 0,95% 91%,95% 100%,5% 100%,5% 91%); box-shadow:none; }
+.arena-cup-shape { inset:20px 4% 0; border-radius:0; background:url('/minigames/arcade-cone.png') center/contain no-repeat; clip-path:none; box-shadow:none; }
+.arena-cup-shape::after { content:none; }
+.arena-cups button.ball-found .arena-cup-shape { filter:drop-shadow(0 0 12px #f3d66a); }
+.arena-cups button.cup-chosen .arena-cup-shape { outline:3px solid #fff; }
+.arena-cups small { font-size:10px; }
+.arena-cup-ball.arcade-ball { font-size:0; width:42px; height:42px; background:var(--arcade-ball) center/contain no-repeat; }
+.arena-cup-ball.arcade-ball:empty { background:none; }
+
+/* Two timing games share rules but have different sporting scenes. */
+.arena-mode-timing .arena-play { background:linear-gradient(175deg,#162c34,#244b42 65%,#15322b); }
+.arena-mode-timing .arena-track::before { content:'LINHA DE CHUTE'; position:absolute; bottom:100%; left:0; font:800 10px sans-serif; letter-spacing:.12em; color:#eab4ad; }
+.arena-mode-goldZone .arena-play { background:radial-gradient(ellipse at 50% 0,#d9b76a35,transparent 65%),linear-gradient(#081d2a,#102d2e); }
+.arena-mode-goldZone .arena-track { border-color:#d9b76a !important; box-shadow:0 0 0 5px #d9b76a18 !important; }
+.arena-mode-goldZone .arena-track::before { content:'JANELA DA DECISÃO'; position:absolute; bottom:100%; left:0; font:800 10px sans-serif; letter-spacing:.12em; color:#f2d78c; }
+
+/* Route boards and memory cards. */
+.arena-mode-maze .arena-play,.arena-mode-puzzle .arena-play,.arena-mode-pressureMap .arena-play,.arena-mode-ballTrack .arena-play { background:repeating-linear-gradient(0deg,#17503b 0 34px,#194936 35px 68px); }
+.arena-maze { max-width:min(100%,480px); width:100%; box-sizing:border-box; }
+.arena-maze button { width:100%; height:auto; min-height:44px; aspect-ratio:1; font-size:clamp(16px,4vw,25px); }
+.arena-mode-maze .arena-maze-instruction { margin:3px 0 8px; }
+.arena-mode-pairs .arena-play { background:linear-gradient(#26373b,#122b2e); }
+.arena-pairs button { position:relative; border-radius:10px; font-size:clamp(18px,5vw,30px); }
+.arena-pairs button:not(.lit) { background:linear-gradient(140deg,#1e5643,#0e312d); }
+.arena-pairs button:not(.lit)::after { content:''; position:absolute; inset:8px; border:1px solid #d9b76a55; border-radius:6px; pointer-events:none; }
+.arena-pairs button span { display:grid; place-items:center; height:100%; font-size:clamp(10px,2.3vw,14px); font-weight:900; letter-spacing:.02em; text-transform:uppercase; overflow-wrap:anywhere; }
+.arena-pairs button.equipment-0 span,.arena-pairs button.equipment-1 span { font-size:0; background:center/40px 40px no-repeat; }
+.arena-pairs button.equipment-0 span { background-image:url('/minigames/arcade-ball.png'); }
+.arena-pairs button.equipment-1 span { background-image:url('/minigames/arcade-boot.png'); }
+.arena-pairs button.equipment-hidden span { color:#f0d48c; font-size:24px; }
+.arena-puzzle { background:#0c322a; border:3px solid #d9b76a; }
+.arena-puzzle button { border-radius:6px; background:#27614b; color:#fff6d6; font-variant-numeric:tabular-nums; }
+.arena-puzzle button.lit { background:#092d28; }
+.arena-mode-ticTacToe .arena-play { background:linear-gradient(135deg,#133b3d,#092d3a); }
+.arena-ttt button { border-radius:4px; }
+.arena-ttt button.mark-x { color:#79c4ff; }
+.arena-ttt button.mark-o { color:#ff948b; }
+.arena-ttt button.mark-x.lit { box-shadow:0 0 0 3px #79c4ff,0 0 22px #79c4ff; }
+.arena-ttt button.mark-o.lit { box-shadow:0 0 0 3px #ff948b,0 0 22px #ff948b; }
+.arena-pressure { border:1px solid #ffffff55; padding:9px; border-radius:12px; background:#102d31; }
+.arena-pressure button.score { background:#d9b76a; color:#102229; }
+
+/* Goal mouth, passing lane and locker-room reveal. */
+.arena-mode-shot .arena-play { background:linear-gradient(#163d48 0 40%,#1a563b 40%); }
+.arena-shot-goal { border:3px solid #f5f2e4; }
+.arena-shot-options button { border-color:#d9b76a88; }
+.arena-mode-throughPass .arena-play { background:#164737; }
+.arena-pass-pitch { border:2px solid #e9eee399; }
+.arena-mode-montyHall .arena-play { background:linear-gradient(#283b3c,#132c30); }
+.arena-monty-choices button { border:2px solid #d9b76a88; box-shadow:inset 0 0 0 4px #ffffff0a,0 6px 0 #07171a; }
+.arena-monty-choices button.selected { border-color:#f5d375; }
+.arena-monty-choices button.revealed { background:#182527; border-color:#78908a; }
+.arena-monty-icon { display:block; width:50px; height:50px; margin:auto; font-size:0; background:url('/minigames/arcade-boot.png') center/contain no-repeat; }
+.arena-monty-choices button.revealed .arena-monty-icon { font-size:30px; background:none; }
+
+@media(max-width:540px) {
+ .arena { padding:14px; max-height:96dvh; }
+ .arena-play { padding:9px; }
+ .arena-toolbar { gap:6px; }
+ .arena-toolbar button { min-height:40px; padding:6px 9px; }
+ .arena-grid { margin:8px auto; gap:4px; }
+ .arena-maze button { min-height:0; }
+ .arena-pairs button { min-height:52px; }
+ .arena-cups { height:170px; margin:8px 0; }
+ .arena-cups button { top:32px; height:116px; }
+}
+@media(prefers-reduced-motion:reduce) { .arena-cups button { transition-duration:0ms !important; } }
+
+/* Second arcade pass: all raster art below was generated in PixelLab. */
+.arena-mode-code .arena-code { position:relative; overflow:hidden; text-shadow:0 0 14px #e7c77555; }
+.arena-mode-code .arena-code::after { content:''; position:absolute; inset:-30% auto -30% -30%; width:24%; transform:skewX(-24deg); background:linear-gradient(90deg,transparent,#fff7d333,transparent); animation:arcade-scan 2.8s ease-in-out infinite; pointer-events:none; }
+.arena-mode-code .arena-grid button:enabled:active,.arena-mode-puzzle .arena-puzzle button:enabled:active { box-shadow:0 0 0 3px #e7c775,0 0 22px #e7c775aa; transform:scale(.94); }
+.arena-mode-code .arena-code-instruction,.arena-mode-puzzle .arena-live-feedback { color:#f4ddaa; }
+.arena-mode-puzzle .arena-puzzle { position:relative; box-shadow:0 0 0 5px #e7c77518,0 18px 35px #0008; }
+.arena-mode-puzzle .arena-puzzle button:not(.lit) { background:linear-gradient(145deg,#38825f,#14513e); box-shadow:inset 0 2px #ffffff35,0 4px 0 #06251d; }
+.arena-mode-puzzle .arena-puzzle button:enabled:hover { border-color:#ffe493; box-shadow:inset 0 2px #ffffff55,0 0 16px #f5d47288; }
+.arena-mode-timing .arena-track,.arena-mode-goldZone .arena-track { box-shadow:0 0 0 5px #ffffff0a,0 0 22px #f5d47222 !important; }
+.arena-mode-timing .arena-track i { background:linear-gradient(90deg,#a52232,#f05e53,#a52232); }
+.arena-mode-goldZone .arena-track i { background:linear-gradient(90deg,#b88521,#ffe68e,#b88521) !important; }
+.arena-mode-timing .arena-track b,.arena-mode-goldZone .arena-track b { z-index:2; width:6px; border-radius:3px; }
+.arena-mode-timing .arena-play::after,.arena-mode-goldZone .arena-play::after { content:''; position:absolute; left:50%; top:18px; width:110px; height:110px; border:2px solid #ffffff12; border-radius:50%; transform:translateX(-50%); pointer-events:none; }
+.arena-mode-goldZone .arena-play::after { border-color:#e7c77533; box-shadow:0 0 0 18px #e7c7750b; }
+.arena-mode-code .arena-live-feedback,.arena-mode-puzzle .arena-live-feedback,.arena-mode-timing .arena-live-feedback,.arena-mode-goldZone .arena-live-feedback { animation:arcade-feedback-pop .3s ease-out; }
+.arena-won { position:relative; overflow:hidden; }
+.arena-won::before,.arena-won::after { content:'✦'; position:absolute; color:#f8d675; font-size:30px; pointer-events:none; animation:arcade-celebrate .8s ease-out both; }
+.arena-won::before { left:8%; top:15%; }
+.arena-won::after { right:8%; top:22%; animation-delay:.12s; }
+.arena-won > strong { display:inline-block; padding:8px 14px; border:1px solid #f7d874a0; border-radius:30px; background:#e7c7752b; box-shadow:0 0 25px #e7c77550; }
+
+/* Cones stand directly on the turf; the ball is drawn in front and rises beneath one cone. */
+html:root body .arena-cups { border:0; background:repeating-linear-gradient(0deg,#194b37 0 35px,#164431 35px 70px); }
+html:root body .arena-cups button,html:root body .arena-cups button:disabled { background:transparent; border:0; box-shadow:none; }
+.arena-cups .arcade-pitch-line { border-top:2px solid #ffffff55; }
+html:root body .arena-cup-shape { inset:4px 0 0; background:url('/minigames/arcade-cone.png') center/contain no-repeat; clip-path:none; box-shadow:none; }
+.arena-cup-ball.arcade-ball { top:auto; bottom:-16px; left:50%; width:35px; height:35px; background:none; opacity:0; z-index:1; }
+.arena-cup-ball.arcade-ball.ball-loading { background:var(--arcade-ball) center/contain no-repeat; opacity:1; animation:arcade-ball-suck .85s ease-in forwards; }
+.arena-cups button.ball-found .arena-cup-ball.arcade-ball { background:var(--arcade-ball) center/contain no-repeat; opacity:1; bottom:5px; }
+
+/* Field path, one visible ball and an unmistakable goal. */
+.arena-mode-maze .arena-play { overflow:hidden; }
+.arena-mode-maze .arena-play::after { content:''; position:absolute; width:170px; height:170px; left:50%; top:50%; transform:translate(-50%,-50%); border:2px solid #ffffff2f; border-radius:50%; box-shadow:0 0 0 100vmax #ffffff03; pointer-events:none; }
+.arena-maze { position:relative; z-index:1; background:#115535a0; }
+.arena-maze button span { display:block; width:100%; height:100%; pointer-events:none; }
+.arena-maze button.maze-ball span { background:var(--arcade-ball) center/65% no-repeat; filter:drop-shadow(0 2px 4px #0008); }
+.arena-maze button.maze-goal span { background:url('/minigames/arcade-goal.png') center/94% no-repeat; }
+.arena-maze button.maze-ball.maze-goal span { background-image:var(--arcade-ball),url('/minigames/arcade-goal.png'); background-size:48%,90%; background-position:center bottom,center top; }
+
+/* Sporting memory cards. Hidden cards retain the O REI crest; labels remain accessible. */
+.arena-pairs button[class*='equipment-']:not(.equipment-hidden) span { font-size:0; background-position:center; background-repeat:no-repeat; background-size:clamp(30px,8vw,48px); }
+.arena-pairs button.equipment-2 span { background-image:url('/minigames/arcade-trophy.png'); }
+.arena-pairs button.equipment-3 span { background-image:url('/minigames/arcade-star-v2.png'); }
+.arena-pairs button.equipment-4 span { background-image:url('/minigames/arcade-glove.png'); }
+.arena-pairs button.equipment-5 span { background-image:url('/minigames/arcade-target.png'); }
+.arena-pairs button.equipment-6 span { background-image:url('/o-rei-logo.png'); background-size:contain !important; }
+.arena-pairs button.equipment-7 span { background-image:url('/minigames/arcade-goal.png'); }
+.arena-pairs button.equipment-hidden span { font-size:0; background:url('/o-rei-logo.png') center/75% no-repeat; opacity:.7; }
+
+html:root body .arena-ttt button.mark-x { color:#42ec79; background:#123626; border-color:#309a55; }
+html:root body .arena-ttt button.mark-x.lit { color:#eaffef; background:#157b39; border-color:#42ec79; box-shadow:0 0 0 3px #42ec79,0 0 22px #42ec79; }
+
+/* Rainbow map retains the same grid and sequence. */
+html:root body .arena-mode-pressureMap .arena-pressure button:nth-child(8n+1) { --pressure-color:#ba3f5e; }
+html:root body .arena-mode-pressureMap .arena-pressure button:nth-child(8n+2) { --pressure-color:#c96a37; }
+html:root body .arena-mode-pressureMap .arena-pressure button:nth-child(8n+3) { --pressure-color:#b79b2c; }
+html:root body .arena-mode-pressureMap .arena-pressure button:nth-child(8n+4) { --pressure-color:#408c4e; }
+html:root body .arena-mode-pressureMap .arena-pressure button:nth-child(8n+5) { --pressure-color:#238c85; }
+html:root body .arena-mode-pressureMap .arena-pressure button:nth-child(8n+6) { --pressure-color:#3675b8; }
+html:root body .arena-mode-pressureMap .arena-pressure button:nth-child(8n+7) { --pressure-color:#7656a9; }
+html:root body .arena-mode-pressureMap .arena-pressure button:nth-child(8n+8) { --pressure-color:#a14d95; }
+html:root body .arena-mode-pressureMap .arena-pressure button { background:var(--pressure-color) !important; border-color:#ffffff80; box-shadow:inset 0 2px #ffffff32,0 3px 0 #071b1e; }
+html:root body .arena-mode-pressureMap .arena-pressure button.lit { filter:brightness(1.5); }
+html:root body .arena-mode-pressureMap .arena-pressure button.score { background:#e7c775 !important; }
+
+/* Character sprites replace generic CSS people without touching the target geometry. */
+html:root body .arena-shot-goal { height:185px; margin-left:0; margin-right:0; background:#122b30 url('/minigames/arcade-goal.png') center/100% 100% no-repeat; border:0; }
+html:root body .arena-keeper { width:80px; height:112px; bottom:0; background:url('/minigames/arcade-keeper.png') center bottom/contain no-repeat; filter:drop-shadow(0 4px 3px #0009); }
+html:root body .arena-keeper i,html:root body .arena-keeper b { display:none; }
+html:root body .arena-pass-runner,html:root body .arena-pass-defender { width:44px; height:58px; font-size:0; border:0; box-shadow:none; background:url('/minigames/arcade-player-green.png') center bottom/contain no-repeat; }
+html:root body .arena-pass-defender { background-image:url('/minigames/arcade-player-red.png'); }
+html:root body .arena-pass-ball { width:30px; height:30px; font-size:0; background:var(--arcade-ball) center/contain no-repeat; }
+html:root body .arena-monty-icon { color:transparent; background:url('/minigames/arcade-boot.png') center/contain no-repeat; }
+html:root body .arena-monty-choices button.revealed .arena-monty-icon { color:#f0b6ae; background:none; }
+
+@keyframes arcade-scan { 0% { left:-30%; opacity:0; } 20% { opacity:.8; } 70%,100% { left:115%; opacity:0; } }
+@keyframes arcade-ball-suck { 0%,20% { bottom:-16px; transform:translateX(-50%) scale(1); opacity:1; } 82% { bottom:32px; transform:translateX(-50%) scale(.48); opacity:1; } 100% { bottom:35px; transform:translateX(-50%) scale(.1); opacity:0; } }
+@keyframes arcade-feedback-pop { from { opacity:.5; transform:translateY(4px); } to { opacity:1; transform:translateY(0); } }
+@keyframes arcade-celebrate { from { opacity:0; transform:translateY(18px) scale(.4) rotate(-20deg); } 50% { opacity:1; } to { opacity:1; transform:translateY(0) scale(1) rotate(0); } }
+@media(max-width:540px) { html:root body .arena-shot-goal { height:150px; } html:root body .arena-keeper { height:100px; } html:root body .arena-pass-runner,html:root body .arena-pass-defender { width:38px; height:50px; } }
+@media(max-width:540px) { html:root body .arena-pass-score { margin:7px 0; } html:root body .arena-pass p { margin:8px 0; } html:root body .arena-pass-pitch { height:160px; margin:8px 0 10px; } html:root body .arena-pass > .button-primary { margin:6px 0; width:100%; } }
+@media(prefers-reduced-motion:reduce) { .arena-mode-code .arena-code::after,.arena-cup-ball.arcade-ball.ball-loading,.arena-won::before,.arena-won::after,.arena-mode-code .arena-live-feedback,.arena-mode-puzzle .arena-live-feedback,.arena-mode-timing .arena-live-feedback,.arena-mode-goldZone .arena-live-feedback { animation:none; } .arena-cup-ball.arcade-ball.ball-loading { bottom:-16px; opacity:1; } }
+
+/* Player-requested refinements. The new raster sprites are PixelLab assets. */
+.arena-cups .arcade-pitch-line { display:none; }
+.arena-pairs button.equipment-4 span { background-image:url('/minigames/arcade-glove-v2.png'); }
+.arena-pairs button.equipment-5 span { background-image:url('/minigames/arcade-target-v3.png'); }
+html:root body .arena-mode-puzzle .arena-puzzle button { background:#0b1518; color:#f6efd8; border:2px solid #27c567; box-shadow:inset 0 0 0 1px #073b25,0 3px 0 #05120d; }
+html:root body .arena-mode-puzzle .arena-puzzle button.lit { background:#06100f; color:#51da80; border-style:dashed; }
+html:root body .arena-mode-puzzle .arena-puzzle button:enabled:hover { border-color:#93ffb7; box-shadow:0 0 14px #36d97366; }
+/* The original straight-on goal frame is clearer for three selectable lanes. */
+html:root body .arena-shot-goal { height:145px; margin:24px 8px 16px; background:#101b22; border:4px solid #e1e7ed; border-bottom:1px solid #91a0ad; }
+html:root body .arena-keeper { width:74px; height:92px; bottom:0; background-image:url('/minigames/arcade-keeper-v2.png'); }
+html:root body .arena-pass-runner,html:root body .arena-pass-defender { width:48px; height:54px; background-image:url('/minigames/arcade-jersey-green-v4.png'); background-position:center; }
+html:root body .arena-pass-defender { background-image:url('/minigames/arcade-jersey-red.png'); }
+.arena-shirt-number { position:absolute; left:50%; top:63%; transform:translate(-50%,-50%); color:#fff9dc; font:900 10px/1 Arial,sans-serif; text-shadow:0 1px 2px #001a16,1px 0 2px #001a16; pointer-events:none; }
+.arena-pass-runner .arena-shirt-number,.arena-pass-defender .arena-shirt-number { top:65%; }
+@media(max-width:540px) { html:root body .arena-shot-goal { height:125px; margin:14px 0 10px; } html:root body .arena-keeper { height:82px; } html:root body .arena-pass-runner,html:root body .arena-pass-defender { width:42px; height:48px; } .arena-pass-runner .arena-shirt-number,.arena-pass-defender .arena-shirt-number { font-size:8px; } }

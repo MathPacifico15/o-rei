@@ -3,6 +3,7 @@ import { selectDecisionGame, rememberDecisionGame, decisionAttemptKey, cardHandS
 import type { ChallengeContext } from "@/game/minigame-engine";
 import "./game-features.css";
 import { MiniGameArena } from "@/components/minigame-arena";
+import { MinigameLaboratory } from "@/components/minigame-laboratory";
 import { CareerRetrospective } from "@/components/career-retrospective";
 import { acceptRenewal, negotiateOffer, rememberClubMilestones } from "@/game/career-history";
 import { cappedSalary, initialSalary, renewalSalary } from "@/game/salary";
@@ -415,6 +416,7 @@ export default function Home() {
     try { const remote = await supabaseCareer.load(session.userId, session.token); if (remote && career) { setCloudCareer(remote); setScreen("sync"); } else if (remote) { setCareer(remote); setScreen("career"); } else setScreen("career"); } catch { setToast("Não foi possível ler o save online agora."); }
   }
   function useCloudChoice(which: "local" | "cloud") { if (which === "cloud" && cloudCareer) setCareer(cloudCareer); setCloudCareer(null); setScreen("career"); }
+  if (typeof window !== "undefined" && new URLSearchParams(window.location.search).has("laboratorio")) return <MinigameLaboratory />;
   if (screen === "home") return <><Start hasCareer={Boolean(career)} cloud={Boolean(cloudSession)} onNew={() => setScreen("create")} onContinue={() => setScreen(resumeScreen)} onAccount={() => setScreen("account")} /><div className="save-tools"><label>IMPORTAR BACKUP<input type="file" accept="application/json" onChange={async(e)=>{const file=e.target.files?.[0];if(!file)return;try{writeSave(localStorage,decodeSave(await file.text()));window.location.reload()}catch(error){setToast((error as Error).message)}}}/></label>{toast&&<p role="alert">{toast}</p>}</div></>;
   if (screen === "create") return <Create onBack={() => setScreen("home")} onCreate={begin} />;
   if (screen === "account") return <Account onBack={() => setScreen("home")} onSignedIn={(session) => { localStorage.setItem(CLOUD_SESSION_KEY, JSON.stringify(session)); setCloudSession(session); openAccount(session); }} />;

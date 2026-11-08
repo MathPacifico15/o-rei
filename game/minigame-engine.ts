@@ -250,7 +250,7 @@ export function actRound(s: Round, value: number): Round {
   let next = { ...s, input: [...s.input], board: [...s.board], steps: s.steps + 1, feedback: 'Jogada registrada.' };
   const mistake = () => { next.errors++; next.feedback = 'Não foi desta vez. Ajuste a próxima jogada.'; return next.errors >= mistakeLimit(s) ? end(next, false) : next; };
   if (s.mode === 'timing' || s.mode === 'goldZone') return end(next, Math.abs(markerAt(s) - targetCenter(s)) <= targetWidth(s) / 2);
-  if (s.mode === 'cups') return end(next, value === s.target);
+  if (s.mode === 'cups') return end({ ...next, input: [value] }, value === s.target);
   if (s.mode === 'ballTrack') return end(next, value === s.sequence.at(-1));
   if (s.mode === 'shot') {
     const keeper = shotKeeperLane(s), won = value !== keeper;

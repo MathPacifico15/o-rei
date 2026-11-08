@@ -117,6 +117,15 @@ html:root body .arena-mode-code .arena-code {
 html:root body .arena-mode-code .arena-grid { max-width: 330px; }
 html:root body .arena-mode-code .arena-grid button { font-variant-numeric: tabular-nums; }
 html:root body .arena-cups { border-bottom: 1px solid var(--arena-line); }
+/* The shared button theme must not override the cups' positioning or motion. */
+html:root body .arena-cups button,
+html:root body .arena-cups button:disabled,
+html:root body .arena-cups button:not(:disabled):active {
+  transform: translateX(-50%);
+  transition-property: left, transform, border-color, box-shadow;
+  transition-timing-function: cubic-bezier(.42,0,.22,1);
+}
+
 html:root body .arena-cup-shape { box-shadow: inset 7px 0 rgba(255, 255, 255, .1), inset -8px 0 rgba(28, 8, 16, .5), 0 8px #41141b, 0 16px 18px rgba(0, 0, 0, .35); }
 html:root body .arena-pairs { gap: var(--rei-space-2); }
 html:root body .arena-pairs button { border-color: var(--rei-border-strong); }

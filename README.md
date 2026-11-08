@@ -15,7 +15,7 @@ Jogo web/PWA mobile-first de carreira rápida no futebol. O jogador cria um atle
 - OVR por posição, 20 atributos e cartas rara/épica/lendária focadas em atributos reais.
 - Simulação reprodutível por semente, forma, lesão, títulos, acessos, prêmios e legado.
 - Eventos de zero a cinco por temporada, mercado bienal, rivalidades, idolatria e status de Judas.
-- Os dez minigames previstos: memória tática, sequência de sinais, rastrear a bola, zonas do goleiro, timing de chute, finta do defensor, corrida de faixas, quatro em linha, grade segura e código/senha.
+- Treze minijogos integrados ao treino e às decisões da carreira, com apresentação arcade de futebol e resultados binários.
 - Salvamento local automático, instalável como PWA e contrato de sincronização pronto para Supabase.
 
 ## Rodar localmente

@@ -27,6 +27,8 @@ Crie o atleta, assine o primeiro contrato e escolha uma das três cartas. Contin
 
 O topo oferece histórico, treino dos treze minijogos, exportação/importação do save e recuperação do backup anterior. A loja está no painel do atleta. Não é necessário criar conta. O estudo da carreira completa de referência e as adaptações estão em `research/rea-games-features.md`.
 
+Para abrir diretamente o laboratório dos mesmos 13 minijogos usados pela carreira, acesse `http://127.0.0.1:4183/?laboratorio=1` com o servidor local em execução. O laboratório não altera o save.
+
 ## Documentação
 
 - [Entrega, testes e limites](docs/implementation-status.md)
@@ -34,4 +36,4 @@ O topo oferece histórico, treino dos treze minijogos, exportação/importação
 - [Regras e controles dos minijogos](docs/minigames.md)
 - [Edição visual](docs/ui-editing.md)
 
-Conta, ranking global, duelos, publicação de carreira e validação online pertencem à próxima entrega. Nenhum commit ou push foi realizado.
+Conta, ranking global, duelos, publicação de carreira e validação online pertencem à próxima entrega.
