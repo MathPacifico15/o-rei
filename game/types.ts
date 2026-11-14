@@ -18,6 +18,8 @@ export interface Club {
   competitionIds?: string[];
   crest: string;
   strength: number;
+  /** Potencial da formação juvenil, entre 0 e 100. */
+  youthPotential?: number;
   reputation: number;
   budget: number;
   style: "posse" | "vertical" | "defensivo" | "pressao";
@@ -43,6 +45,7 @@ export interface Competition {
 export interface Player {
   id: string;
   name: string;
+  avatar?: import('./avatar').AvatarIdentity;
   nationality: string;
   position: Position;
   secondaryPosition?: Position;
@@ -324,6 +327,18 @@ export interface SeasonResult {
 }
 
 export interface CareerState {
+  /** Somente carreiras criadas após a v2 têm este fluxo; ausente significa atleta profissional legado. */
+  onboarding?: {
+    version: 1;
+    stage: 'trial' | 'debut' | 'complete';
+    trial: import('./onboarding').TrialState;
+    profile: import('./onboarding').TrialProfile;
+    youth?: import('./onboarding').YouthRecord;
+    debut?: import('./special3d').MatchMomentResult;
+    debutMomentId?: string;
+    debutRating?: number;
+    sportsMomentsUsed?: number;
+  };
   evolutionRulesVersion?: 2;
   initialClubId?: string;
   cardEvolution?: { season:number; gains:Partial<Attributes>; losses:Partial<Attributes>; ovrBefore:number };

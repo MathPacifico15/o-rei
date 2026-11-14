@@ -1,4 +1,5 @@
 import type { Club, Competition } from "./types";
+import type { YouthTrophyCandidate } from "./onboarding";
 import { clubSnapshots } from "./data/club-snapshots";
 import { verifiedClubSnapshots } from "./data/verified-club-snapshots";
 
@@ -129,6 +130,29 @@ export const competitions: Competition[] = [...baseCompetitions, ...expandedComp
   // "liga de início": o atleta sempre assina por uma divisão nacional.
   selectable: competition.kind === "league",
 }));
+
+/** Torneios juvenis fictícios de O REI: nomes estáveis, sem presumir taças reais de um clube. */
+const youthCupCountries: Record<string, string> = {
+  "Brasil": "bra", "Argentina": "arg", "Chile": "chi", "Colômbia": "col", "Uruguai": "uru",
+  "Paraguai": "par", "Peru": "per", "Bolívia": "bol", "Equador": "ecu", "Venezuela": "ven",
+  "Inglaterra": "eng", "Espanha": "esp", "Itália": "ita", "Alemanha": "ger", "França": "fra",
+  "Portugal": "por", "Holanda": "ned", "Bélgica": "bel", "Turquia": "tur", "Grécia": "gre",
+  "Suíça": "sui", "Áustria": "aut", "Dinamarca": "den", "Noruega": "nor", "Polônia": "pol",
+  "Croácia": "cro", "Escócia": "sco", "Irlanda": "irl", "México": "mex", "Estados Unidos": "usa",
+  "Arábia Saudita": "sau", "Japão": "jpn", "Austrália": "aus",
+};
+
+/** A liga e o país precisam coincidir com o catálogo; outros torneios não são inventados. */
+export function youthTrophyCandidates(club: Club): YouthTrophyCandidate[] {
+  const league = competitions.find((entry) => entry.id === club.leagueId && entry.kind === "league" && entry.country === club.country);
+  const countryCode = youthCupCountries[club.country];
+  if (!league || !countryCode) return [];
+  return [
+    { id: `youth-league-${league.id}`, title: `${league.name} Sub-20 · O REI`, eligible: true },
+    { id: `youth-cup-${countryCode}`, title: `Copa de Base de ${club.country} · O REI`, eligible: true },
+    { id: `youth-challenge-${countryCode}`, title: `Desafio Juvenil de ${club.country} · O REI`, eligible: true },
+  ];
+}
 
 export const catalogEdition = {
   id: "2026.1",
@@ -268,7 +292,7 @@ function clubCompetitions(club: Club) {
 }
 
 export const clubs: Club[] = [...new Map([...rosterClubs, ...currentFeaturedClubs].map((club) => [`${club.leagueId}:${club.name}`, club])).values()]
-  .map((club) => ({ ...club, competitionIds: clubCompetitions(club) }));
+  .map((club) => ({ ...club, competitionIds: clubCompetitions(club), youthPotential: Math.max(0, Math.min(100, Math.round(club.strength * .7 + club.reputation * .3))) }));
 
 export function clubCompetesIn(club: Club, competitionId: string) {
   return club.leagueId === competitionId || club.competitionIds?.includes(competitionId) === true;

@@ -1,0 +1,8 @@
+import { avatarOptions, type AvatarIdentity } from '@/game/avatar';
+import { AvatarPreview } from './avatar-preview';
+import './avatar-customizer.css';
+
+const labels: Record<keyof typeof avatarOptions,string> = { skinTone:'Tom de pele',face:'Rosto',eyes:'Olhos',brows:'Sobrancelhas',hairStyle:'Cabelo',hairColor:'Cor do cabelo',beard:'Barba',accessory:'Acessório',uniform:'Uniforme estilizado' };
+export function AvatarCustomizer({identity,onChange,name,number,age=16}:{identity:AvatarIdentity;onChange:(next:AvatarIdentity)=>void;name:string;number:number;age?:number}) {
+  return <section className="avatar-customizer" aria-label="Aparência do atleta"><div className="avatar-customizer-head"><div><small>IDENTIDADE DO ATLETA</small><h2>Seu rosto em campo.</h2><p>A aparência acompanha cartas, estreia e legado. A barba fica disponível quando o atleta for adulto.</p></div><div className="avatar-customizer-views"><AvatarPreview identity={identity} age={age} view="front" name={name||'Atleta'} number={number}/><AvatarPreview identity={identity} age={age} view="profile" name={name||'Atleta'} number={number}/></div></div><div className="avatar-customizer-grid">{(Object.keys(avatarOptions) as Array<keyof typeof avatarOptions>).filter(key=>key!=='beard'||age>=18).map(key=><label key={key}>{labels[key]}<select value={identity[key]} onChange={event=>onChange({...identity,[key]:event.target.value})}>{avatarOptions[key].map(value=><option key={value} value={value}>{value}</option>)}</select></label>)}<label>Apelido (opcional)<input value={identity.nickname??''} maxLength={24} onChange={event=>onChange({...identity,nickname:event.target.value||undefined})}/></label></div></section>;
+}

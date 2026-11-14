@@ -110,6 +110,7 @@ html:root body .training-arrow {
   transition: transform var(--rei-motion-fast) var(--rei-ease-out);
 }
 html:root body .career-overlay .training-game-world { border-left-color: var(--rei-prestige); }
+html:root body .career-overlay .training-game:disabled { opacity: .62; cursor: not-allowed; transform: none; }
 html:root body .training-game-world .training-number {
   color: var(--rei-prestige);
   background: rgba(217, 183, 106, .08);

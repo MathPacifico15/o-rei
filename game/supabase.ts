@@ -1,4 +1,5 @@
 import type { CareerState } from "./types";
+import { decodeSave } from "./persistence";
 
 type SupabaseSession = { access_token: string; user: { id: string; email?: string } };
 
@@ -43,9 +44,10 @@ export const supabaseCareer = {
     const response = await fetch(`${url}/rest/v1/careers?user_id=eq.${encodeURIComponent(userId)}&select=state,updated_at`, { headers: headers(token) });
     if (!response.ok) throw new Error("Não foi possível carregar a carreira online.");
     const rows = await response.json() as Array<{ state: CareerState }>;
-    return rows[0]?.state ?? null;
+    return rows[0]?.state ? decodeSave(JSON.stringify(rows[0].state)).career : null;
   },
   async save(userId: string, token: string, state: CareerState) {
+    decodeSave(JSON.stringify({ version: 8, career: state }));
     const response = await fetch(`${url}/rest/v1/careers?on_conflict=user_id`, { method: "POST", headers: { ...headers(token), Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ user_id: userId, state, updated_at: new Date().toISOString() }) });
     if (!response.ok) throw new Error("Não foi possível sincronizar a carreira online.");
   },

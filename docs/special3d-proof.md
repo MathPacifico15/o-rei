@@ -1,0 +1,49 @@
+# Prova técnica 3D de O REI
+
+**Estado: prototype. MIN-3D-01..04 e ENT-02 não foram aceitos.** A cena é acessível pelo centro de treino da interface principal e não altera a carreira. O fluxo anual, os 13 minijogos, a Copa e o Super Mundial existentes continuam intactos. Uma partida marcada `requiresPlayable` não usa esta prova como substituto e não recebe vitória automática.
+
+## Fontes e decisão técnica
+
+- `INSTRUCOES-IA-JOGO-COMPLETO-V2.md`, Parte A §5.1–5.5: contrato de produto e portão de aceite. A Parte C é exemplo de configuração.
+- [Guia V2 publicado](https://guia-production-d2e9.up.railway.app/#prototipo): direção de apresentação e hierarquia, explicitamente uma demonstração; nenhum código ou recurso do guia foi copiado.
+- Código existente em `components/minigame-arena.tsx`, `game/minigame-engine.ts`, `game/minigame-context.ts`, `app/page.tsx`, `game/types.ts`, `game/engine.ts` e `game/persistence.ts` define o estado real da carreira v8.
+
+O renderizador escolhido é **Three.js 0.187 / WebGL2** por funcionar com o React 19, Next 16 e Vite 8 já presentes, ter controle direto sobre câmera, geometria, materiais e timestep, e não impor outra arquitetura de UI. Licença [MIT](https://github.com/mrdoob/three.js/blob/dev/LICENSE). `React.lazy` carrega `components/special3d-scene.tsx` somente ao abrir a cena. Sem WebGL2 há incompatibilidade explícita; não aparece opção de simular sucesso.
+
+## O que a prova realmente executa
+
+- Campo, baliza de 7,32 × 2,44 m, bola de raio 0,11 m, atletas com hierarquia de ossos e materiais definidos por `AvatarSpec`, câmera em perspectiva, luz e sombras na qualidade alta.
+- Passe e chute por arrasto iniciado na bola, com câmera congelada durante o gesto; direção convertida por raio da câmera até o plano de alvo, força pelo comprimento e curva pelo desvio. Controles de direção/força e teclado executam o mesmo motor. A força é limitada.
+- Passo físico fixo de 1/120 s com render interpolado, gravidade, quique, atrito e efeito. Defensor e bloqueador têm trajetórias curtas determinísticas. Recepção/interceptação, bloqueio, goleiro com reação e deslocamento finitos, trave, gol e fora têm causas geométricas testáveis. O jogo não escolhe o resultado após o gesto.
+- No máximo duas tentativas, com placar/minuto congelados. A semente do lance usa domínio `special3d`, temporada e ID estável, sem consumir a sequência aleatória da loja ou de eventos. `MatchMomentResult` v1 inclui `momentId`, `fixtureId`, tentativas, ações, variação de placar, autor do gol quando aplicável, desfecho e data. Checkpoint v1 salvo durante voo e nas transições; recarga pausa antes de continuar. Replay tem limite de 2 s e botão para pular.
+- Pausa na perda de foco, aba oculta, rotação e `pointercancel`. Qualidade baixa mantém a cena 3D, reduz sombras, torcida e resolução. Texto comunica os desfechos e o áudio permanece opcional/não implementado.
+- Esta prova é **de jogador de linha**. O botão fica indisponível para `GOL`, pois a posição requer gesto e cena próprios.
+
+## Limites que impedem o aceite
+
+1. O avatar ainda é geometria articulada de estudo, não modelo humano final com malha rigada, rosto reconhecível, clipes de corrida/recepção/passe/chute/cabeceio/comemoração, blend e sincronização pé–bola. Sua aparência não vem de escolhas de criação de avatar, pois o jogo atual não possui esse contrato completo.
+2. Apenas a família **passe em profundidade + finalização** existe. Triangulação, chute de fora com bloqueio e cruzamento + cabeceio ainda precisam de cenas próprias. As trajetórias dos adversários são mínimas; a rede e o replay ainda não reagem visualmente à bola.
+3. O resultado é isolado como prova de treino. Não há fixture de carreira v8 com minuto/placar autoritativos para aplicar `MatchMomentResult` uma única vez, conceder estatísticas ou decidir uma final. Integrar exige comando idempotente na carreira vNext, checkpoint no save exportável e testes de gol de empate/título.
+4. Não há áudio, modo assistido de ritmo, contagem regressiva de 3 s na retomada, câmera de replay de produção nem sequência de 20–35 s calibrada. O HUD e o atleta são provisórios; a cena final requer revisão visual do sócio.
+5. As medições abaixo vêm de Chrome headless com SwiftShader, não de um celular físico. Não demonstram 60/30 FPS estáveis em aparelhos de referência nem memória de GPU. A revisão visual e o portão MIN-3D continuam pendentes.
+
+## Medições e validação
+
+| Medida | Desktop 1365×900 | Viewport móvel 390×844 | Limite da leitura |
+|---|---:|---:|---|
+| Canvas disponível desde o início do teste de página | 1,97 s | 2,88 s | Inclui criar carreira e abrir treino; não é tempo isolado do chunk |
+| Feedback de entrada pelo teclado | 15 ms | 9 ms | Playwright/SwiftShader headless; repetir em aparelhos reais |
+| FPS mostrado na cena | 180 | 180 | rAF do ambiente headless; **não** comprova desempenho real |
+| Recursos transferidos no teste de desenvolvimento | 5,22 MB | 2,99 MB | Inclui troca de qualidade e recursos Vite; não é o payload crítico comprimido de produção |
+| Chunk 3D de produção | 559,00 kB minificado; 140,93 kB gzip | igual | Inclui Three.js; carregado sob demanda |
+| CSS 3D de produção | 2,97 kB; 1,08 kB gzip | igual | Sem modelos, animações ou áudio externos |
+
+Os assets atuais são apenas geometria, materiais e uma textura de número gerada em canvas; **não há modelos, clipes ou áudios de produção**. O pacote 3D crítico atual fica abaixo de 10 MB gzip, mas esse número crescerá quando assets finais forem introduzidos. Medir novamente antes de qualquer aceite.
+
+`npm run typecheck`, `npm test` e `npm run build:local` passaram. `scripts/verify-special3d.mjs` cobre determinismo, passe, limites, dois erros e os cinco desfechos de chute. `scripts/browser-special3d.mjs` percorreu criação, troca de qualidade, abertura, saída, recarga, retomada, passe, chute e resultado nos dois viewports; no móvel repetiu a prova com controles por toque. Não houve erro de página nem rolagem horizontal. ESLint direcionado aos novos arquivos passou. Capturas e relatório do teste de navegador ficam no diretório temporário `o-rei-special3d`, fora do repositório.
+
+Para repetir o teste visual: iniciar `npm run dev:local` em um terminal e executar `node scripts/browser-special3d.mjs` em outro. Ele usa o Chrome instalado; `O_REI_CHROME_PATH` pode apontar para outro executável Chromium. O script não integra o `npm test` porque exige navegador e localhost.
+
+## Próximo portão
+
+Antes de classificar qualquer MIN-3D como `accepted`: produzir um avatar humano final com identidade da carreira e animações completas; concluir as quatro famílias; interpolar render e animar adversários/rede/replay; integrar `MatchMomentResult` ao fixture e save por comando idempotente; validar mouse, toque e teclado em dispositivos reais; medir FPS, latência, memória e payload final; obter revisão visual do sócio sobre a cena finalizada. Nenhum desses itens é inferido como concluído pela presença de WebGL2.

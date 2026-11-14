@@ -2,6 +2,8 @@ import {useEffect,useRef,useState} from 'react';
 import type {MiniGameDefinition} from '@/game/minigames';
 import {actRound,ballTrackGrid,ballTrackIndexAt,createRound,cupPositions,cupSwapDuration,markerAt,mistakeLimit,passMarkerAt,passWindow,revealRound,roundResult,shotKeeperLane,targetCenter,targetWidth,tickRound,validRound,winningLine,type ChallengeContext,type Difficulty,type MiniResult} from '@/game/minigame-engine';
 import {difficultyLabel} from '@/game/minigame-context';
+import type {AvatarIdentity} from '@/game/avatar';
+import {AvatarPreview} from './avatar-preview';
 import './minigame-arena.css';
 import './minigame-features.css';
 import './minigame-motion.css';
@@ -10,9 +12,9 @@ import './minigame-arcade.css';
 
 const equipmentNames=['Bola','Chuteira','Taça','Estrela','Luva','Alvo','O Rei','Gol'];
 type Phase='tutorial'|'playing'|'paused'|'result';
-type Props={game:MiniGameDefinition;seed?:number;context?:string;difficulty?:Difficulty;challenge?:ChallengeContext;onFinish:(r:MiniResult)=>void;onClose?:()=>void;autoAdvance?:boolean;autoStart?:boolean};
+type Props={game:MiniGameDefinition;seed?:number;context?:string;difficulty?:Difficulty;challenge?:ChallengeContext;athlete?:{name:string;number:number;age:number;avatar?:AvatarIdentity};onFinish:(r:MiniResult)=>void;onClose?:()=>void;autoAdvance?:boolean;autoStart?:boolean};
 
-export function MiniGameArena({game,seed:providedSeed,context='treino',difficulty:lockedDifficulty,challenge,onFinish,onClose,autoAdvance=false,autoStart=false}:Props){
+export function MiniGameArena({game,seed:providedSeed,context='treino',difficulty:lockedDifficulty,challenge,athlete,onFinish,onClose,autoAdvance=false,autoStart=false}:Props){
  const seed=useRef(providedSeed??Date.now()).current;
  const isTraining=context==='treino'||context.startsWith('laboratorio:');
  const shouldPersist=!isTraining&&!context.startsWith('laboratorio:');
@@ -150,7 +152,7 @@ export function MiniGameArena({game,seed:providedSeed,context='treino',difficult
 
  return <div className={isTraining?'arena-overlay':'arena-inline'} role={isTraining?'dialog':'region'} aria-modal={isTraining?true:undefined} aria-label={game.name}>
   <section className={`arena arena-mode-${game.mode} arena-phase-${phase} ${round.errors > 0 ? 'arena-has-errors' : ''}`}>
-   <header><small>{isTraining?'CENTRO DE TREINAMENTO':'DECISÃO DA CARREIRA'} · {sceneNames[game.mode]}</small><h2>{game.name}</h2>{onClose&&<button onClick={onClose}>Voltar ×</button>}</header>
+   <header>{athlete&&<AvatarPreview identity={athlete.avatar} age={athlete.age} view="front" name={athlete.name} number={athlete.number} className="arena-athlete-avatar"/>}<small>{isTraining?'CENTRO DE TREINAMENTO':'DECISÃO DA CARREIRA'} · {sceneNames[game.mode]}</small><h2>{game.name}</h2>{onClose&&<button onClick={onClose}>Voltar ×</button>}</header>
    {phase==='tutorial'?<>
     <div className="arcade-brief"><span>OBJETIVO</span><strong>{actionHints[game.mode]}</strong><small>{isTraining?'TREINO LIVRE':'VALE PELA CARREIRA'}</small></div><p>{game.description}</p><p>{tutorial}</p>
     <p>Toque ou clique para jogar. Use Tab e Enter nos botões, setas nos tabuleiros e Espaço para parar o marcador. Esc pausa.</p>
