@@ -273,6 +273,10 @@ export default function Home() {
   function playSeason() {
     if (calendarRunning) { setCalendarRunning(false); return; }
     if (!career || upgradeReady || event || activeGame || career.marketWindow || career.pendingEvolution) return;
+    if (career.socialLife?.family && dueFamilyPlans(career.socialLife.family,
+      career.datedSeason?.calendar.currentDate ?? career.lastCalendarDate ?? `${career.season}-01-01`).length) {
+      setToast('Registre a chegada à família antes de avançar o calendário.'); return;
+    }
     if (!career.datedSeason) {
       const prepared = enterDatedSeason(career);
       setCareer(prepared); setLastResult(null); setSeasonSummary(false); setUpgradeReady(false); setSeasonConsequences([]);
@@ -281,6 +285,9 @@ export default function Home() {
   }
   useEffect(() => {
     if (!calendarRunning || !career?.datedSeason || event || activeGame || career.marketWindow || career.pendingEvolution || screen !== 'career') return;
+    if (career.socialLife?.family && dueFamilyPlans(career.socialLife.family, career.datedSeason.calendar.currentDate).length) {
+      queueMicrotask(() => setCalendarRunning(false)); return;
+    }
     const delay = calendarFast ? 0 : 750;
     const timer = window.setTimeout(() => {
       if (calendarAdvanceLock.current || !career.datedSeason) return;
