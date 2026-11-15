@@ -5,7 +5,14 @@ const server = await createServer({ configFile: false, server: { middlewareMode:
 try {
   const calendar = await server.ssrLoadModule('/game/calendar-fixtures.ts');
   const { createSeason, createCompetitionEdition, createCalendar, addEditionToCalendar, advanceCalendarToDate,
-    resolveCalendarFixture, clubEditionStatus, leagueTableFromEdition, scheduleExternalFixtures } = calendar;
+    resolveCalendarFixture, clubEditionStatus, leagueTableFromEdition, scheduleExternalFixtures,
+    effectiveMatchStrength, participationForRole, simulateFixtureScore } = calendar;
+
+  assert.equal(effectiveMatchStrength(70, 100, 50), 73, 'player contribution capped at +3');
+  assert.equal(effectiveMatchStrength(70, 30, 80), 67, 'player contribution capped at -3');
+  assert.equal(effectiveMatchStrength(70, 70, 70, 'home'), 73);
+  assert.equal(effectiveMatchStrength(70, 70, 70, 'away'), 67);
+  assert.equal(effectiveMatchStrength(99, 99, 1, 'home'), 100, 'match strength capped at 100');
 
   assert.deepEqual(createSeason('br:2028', 'calendar', 2028), {
     id: 'br:2028', competitionSeason: 'calendar', startDate: '2028-01-01', endDate: '2028-12-31',
@@ -21,6 +28,8 @@ try {
   assert.equal(league.fixtures.filter((fixture) => fixture.homeId === 'b' && fixture.awayId === 'a').length, 1);
   assert.equal(league.winnerId, undefined);
   assert.deepEqual(createCompetitionEdition(leagueInput), league);
+  assert.deepEqual(simulateFixtureScore(league, league.fixtures[0].id, strengthsFor(ids, 68)),
+    simulateFixtureScore(league, league.fixtures[0].id, strengthsFor(ids, 68)), 'fixture draw is stable');
   assert.equal(leagueTableFromEdition(league).relegationPlaces, 4);
   assert.throws(() => createCompetitionEdition({ ...leagueInput, qualification: undefined }), /Classificação/);
   assert.throws(() => createCompetitionEdition({ ...leagueInput, participants: ['a', 'a'] }), /repetidos/);
@@ -55,6 +64,8 @@ try {
   assert.equal(cup.winnerId, undefined);
   const final = cup.fixtures[2];
   assert.ok(!cup.eliminated[final.homeId] && !cup.eliminated[final.awayId]);
+  const secondLeg = calendar.resolveFixture(cup, final.id, { home: 1, away: 0, aggregate: { home: 1, away: 2 } }, final.date);
+  assert.equal(secondLeg.winnerId, final.awayId, 'aggregate decides two-leg tie despite home leg victory');
   assert.throws(() => calendar.resolveFixture(cup, final.id, { home: 1, away: 1 }, final.date), /vencedor/);
   cup = calendar.resolveFixture(cup, final.id, { home: 1, away: 1, extraTime: { home: 0, away: 0 }, penalties: { home: 4, away: 5 } }, final.date);
   assert.equal(cup.status, 'complete');
@@ -86,7 +97,18 @@ try {
     assert.equal(done.standings.reduce((sum, row) => sum + row.played, 0), 24);
     assert.equal(new Set(done.standings.map((row) => row.clubId)).size, 4);
   }
+  const participation = Object.fromEntries(['promessa', 'rotacao', 'titular', 'estrela'].map((role) => [role,
+    Array.from({ length: 1000 }, (_, index) => participationForRole(role, 50, 97, 'season:2028', `fixture:${index}`, 'player:1'))
+      .filter(Boolean).length / 1000]));
+  assert.ok(participation.promessa >= .15 && participation.promessa <= .35);
+  assert.ok(participation.rotacao >= .35 && participation.rotacao <= .60);
+  assert.ok(participation.titular >= .60 && participation.titular <= .85);
+  assert.ok(participation.estrela >= .75 && participation.estrela <= .95);
+  assert.equal(participationForRole('titular', 70, 97, 'season:2028', 'fixture:11', 'player:1'),
+    participationForRole('titular', 70, 97, 'season:2028', 'fixture:11', 'player:1'));
   console.log('calendar-fixtures: 1,000 seeded seasons, scheduling, idempotency, knockout, World Cup rosters OK');
 } finally {
   await server.close();
 }
+
+function strengthsFor(ids, strength) { return Object.fromEntries(ids.map((id) => [id, strength])); }

@@ -1,12 +1,12 @@
 import { competitions } from "./catalog";
 import { competitionRuleFor } from "./competition-rules";
 import { domainSeed } from "./vnext";
-import type { LeagueTable, LeagueTableEntry } from "./types";
+import type { ContractRole, LeagueTable, LeagueTableEntry } from "./types";
 
 /** A pure, incremental calendar domain. An edition is created only after entrants are known. */
 export type EditionFormat = "league" | "knockout" | "external";
 export type TiePolicy = "extraTimeAndPenalties" | "penalties";
-export type FixtureScore = { home: number; away: number; extraTime?: { home: number; away: number }; penalties?: { home: number; away: number } };
+export type FixtureScore = { home: number; away: number; aggregate?: { home: number; away: number }; extraTime?: { home: number; away: number }; penalties?: { home: number; away: number } };
 export interface Season { id: string; startDate: string; endDate: string; competitionSeason: "calendar" | "european" }
 export interface ClubStint { id: string; clubId: string; contractId: string; start: string; end?: string }
 export interface Fixture {
@@ -138,17 +138,18 @@ export function scheduleExternalFixtures(edition: CompetitionEdition, entries: E
 }
 
 function winningId(fixture: Fixture, score: FixtureScore): string | undefined {
-  let home = score.home, away = score.away;
+  let home = score.aggregate?.home ?? score.home, away = score.aggregate?.away ?? score.away;
   if (home === away && score.extraTime) { home += score.extraTime.home; away += score.extraTime.away; }
   if (home === away && score.penalties) { home = score.penalties.home; away = score.penalties.away; }
   return home === away ? undefined : home > away ? fixture.homeId : fixture.awayId;
 }
 function validateScore(score: FixtureScore, decisive: boolean, fixture: Fixture) {
-  for (const value of [score.home, score.away, score.extraTime?.home, score.extraTime?.away, score.penalties?.home, score.penalties?.away]) {
+  for (const value of [score.home, score.away, score.aggregate?.home, score.aggregate?.away, score.extraTime?.home, score.extraTime?.away, score.penalties?.home, score.penalties?.away]) {
     if (value !== undefined && (!Number.isInteger(value) || value < 0)) throw new Error("Placar inválido");
   }
-  if (score.extraTime && score.home !== score.away) throw new Error("Prorrogação sem empate");
-  if (score.penalties && (!score.extraTime ? score.home !== score.away : score.home + score.extraTime.home !== score.away + score.extraTime.away)) throw new Error("Pênaltis sem empate");
+  const home = score.aggregate?.home ?? score.home, away = score.aggregate?.away ?? score.away;
+  if (score.extraTime && home !== away) throw new Error("Prorrogação sem empate");
+  if (score.penalties && (!score.extraTime ? home !== away : home + score.extraTime.home !== away + score.extraTime.away)) throw new Error("Pênaltis sem empate");
   if (decisive && !winningId(fixture, score)) throw new Error("Mata-mata precisa de vencedor");
 }
 
@@ -186,7 +187,8 @@ export function resolveFixture(edition: CompetitionEdition, fixtureId: string, s
   if (resolvedAt < fixture.date || resolvedAt > edition.end) throw new Error("Partida fora da data da edição");
   validateScore(score, fixture.decisive, fixture);
   if (fixture.decisive && edition.tiePolicy === "penalties" && score.extraTime) throw new Error("Prorrogação não permitida");
-  if (fixture.decisive && edition.tiePolicy === "extraTimeAndPenalties" && score.home === score.away && !score.extraTime) throw new Error("Prorrogação obrigatória");
+  if (fixture.decisive && edition.tiePolicy === "extraTimeAndPenalties"
+    && (score.aggregate?.home ?? score.home) === (score.aggregate?.away ?? score.away) && !score.extraTime) throw new Error("Prorrogação obrigatória");
   const fixtures = edition.fixtures.map((item) => item.id === fixtureId ? { ...item, status: "complete" as const, score: structuredClone(score) } : item);
   let next: CompetitionEdition = { ...edition, fixtures };
   if (fixture.decisive) {
@@ -275,27 +277,62 @@ export function advanceCalendarToDate(calendar: CalendarState, targetDate: strin
   return { calendar: { ...next, currentDate: targetDate } };
 }
 
+const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
+
+/** Club strength with a bounded positional contribution. The fixture simulator adds venue once. */
+export function effectiveMatchStrength(clubStrength: number, playerOverall: number,
+  positionSquadStrength: number, venue: "home" | "neutral" | "away" = "neutral"): number {
+  if (![clubStrength, playerOverall, positionSquadStrength].every(Number.isFinite)) throw new Error("Força inválida");
+  const contribution = clamp((playerOverall - positionSquadStrength) * .08, -3, 3);
+  return clamp(clubStrength + contribution + (venue === "home" ? 3 : venue === "away" ? -3 : 0), 1, 100);
+}
+
+/** Minutes are selected before fixture simulation and depend only on this athlete and fixture. */
+export function participationForRole(role: ContractRole, expectedMinutes: number, careerSeed: number,
+  seasonId: string, fixtureId: string, playerId: string): boolean {
+  const bands: Record<ContractRole, [number, number]> = {
+    promessa: [.15, .35], rotacao: [.35, .60], titular: [.60, .85], estrela: [.75, .95],
+  };
+  const band = bands[role];
+  if (!band || !Number.isFinite(expectedMinutes) || !Number.isInteger(careerSeed) || !seasonId || !fixtureId || !playerId)
+    throw new Error("Elegibilidade de atleta inválida");
+  const probability = band[0] + (band[1] - band[0]) * clamp(expectedMinutes / 100, 0, 1);
+  const draw = domainSeed(careerSeed, seasonId, "fixture-participation", `${fixtureId}:${playerId}`, 0) / 0x1_0000_0000;
+  return draw < probability;
+}
+
+function poisson(lambda: number, draw: number): number {
+  let probability = Math.exp(-lambda);
+  let cumulative = probability;
+  let goals = 0;
+  while (draw >= cumulative && goals < 32) {
+    goals++;
+    probability *= lambda / goals;
+    cumulative += probability;
+  }
+  return goals;
+}
+
 /** Isolated match randomness: other event/store domains cannot reshuffle a fixture. */
 export function simulateFixtureScore(edition: CompetitionEdition, fixtureId: string, strengths: Record<string, number>): FixtureScore {
   const fixture = edition.fixtures.find((item) => item.id === fixtureId);
   if (!fixture) throw new Error("Partida inexistente");
   const homeStrength = strengths[fixture.homeId], awayStrength = strengths[fixture.awayId];
   if (!Number.isFinite(homeStrength) || !Number.isFinite(awayStrength)) throw new Error("Força de clube ausente");
-  let index = 0;
-  const roll = () => domainSeed(edition.seed, edition.seasonId, "fixture-score", fixture.id, index++) / 0x1_0000_0000;
-  const gap = (homeStrength - awayStrength) / 22 + .18;
-  const outcome = roll();
-  let home = Math.max(0, Math.round(.7 + roll() * 2.1 + Math.max(0, gap) * .45));
-  let away = Math.max(0, Math.round(.55 + roll() * 1.9 + Math.max(0, -gap) * .45));
-  if (outcome < Math.max(.16, .29 - Math.abs(gap) * .05)) home = away = Math.floor(roll() * 3);
-  else if (outcome < .5 + gap * .16 && home <= away) home = away + 1;
-  else if (home >= away) away = home + 1;
+  const diff = clamp(homeStrength + 3, 1, 100) - clamp(awayStrength - 3, 1, 100);
+  const lambdaHome = clamp(1.25 + diff * .025, .35, 3.20);
+  const lambdaAway = clamp(1.25 - diff * .025, .35, 3.20);
+  const draw = (domain: string, clubId: string) => domainSeed(edition.seed, edition.seasonId, domain,
+    `${fixture.id}:${clubId}`, 0) / 0x1_0000_0000;
+  const home = poisson(lambdaHome, draw("fixture-goals", fixture.homeId));
+  const away = poisson(lambdaAway, draw("fixture-goals", fixture.awayId));
   if (!fixture.decisive || home !== away) return { home, away };
   if (edition.tiePolicy === "extraTimeAndPenalties") {
-    const extraTime = { home: Math.floor(roll() * 2), away: Math.floor(roll() * 2) };
+    const extraTime = { home: poisson(lambdaHome / 3, draw("fixture-extra-time", fixture.homeId)),
+      away: poisson(lambdaAway / 3, draw("fixture-extra-time", fixture.awayId)) };
     if (extraTime.home !== extraTime.away) return { home, away, extraTime };
-    return { home, away, extraTime, penalties: roll() < .5 ? { home: 5, away: 4 } : { home: 4, away: 5 } };
+    return { home, away, extraTime, penalties: draw("fixture-penalties", fixture.homeId) < .5 ? { home: 5, away: 4 } : { home: 4, away: 5 } };
   }
-  if (edition.tiePolicy === "penalties") return { home, away, penalties: roll() < .5 ? { home: 5, away: 4 } : { home: 4, away: 5 } };
+  if (edition.tiePolicy === "penalties") return { home, away, penalties: draw("fixture-penalties", fixture.homeId) < .5 ? { home: 5, away: 4 } : { home: 4, away: 5 } };
   throw new Error("Regulamento de empate ausente");
 }
