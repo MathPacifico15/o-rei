@@ -7,6 +7,11 @@ try {
   const { baseAttributes, computeOvr, simulateSeason } = await vite.ssrLoadModule('/game/engine.ts');
   const { enterDatedSeason, advanceCareerCalendar, resolveCalendarCareerEvent, resolveCareerCalendarFinal, calendarLeagueTables, calendarCampaigns, calendarPlayerPerformance, transferWithinCalendar } = await vite.ssrLoadModule('/game/calendar-career.ts');
   const { decodeSave } = await vite.ssrLoadModule('/game/persistence.ts');
+  const { ensureSocialLife } = await vite.ssrLoadModule('/game/social-life.ts');
+  const answerFor = (state, eventId) => {
+    const plan = state.datedSeason.eventPlan.find((item) => item.id === eventId);
+    return plan?.kind === 'social' ? ensureSocialLife(state.socialLife, state.seed, state.datedSeason.calendar.season.id, plan.date).people[0].preference : undefined;
+  };
   const makeState = (clubId, seed) => {
     const club = clubs.find((entry) => entry.id === clubId);
     assert.ok(club, clubId);
@@ -51,7 +56,7 @@ try {
         assert.throws(() => resolveCareerCalendarFinal(state, next.pendingFixture.id, winFinal), /pendente/,
           'double completion cannot award again');
       }
-      if (next.pendingEvent) state = resolveCalendarCareerEvent(state, next.pendingEvent.id, 0);
+      if (next.pendingEvent) state = resolveCalendarCareerEvent(state, next.pendingEvent.id, 0, answerFor(state, next.pendingEvent.id));
       finished = next.finished;
     }
     assert.ok(finished, 'season closes by date');
@@ -60,6 +65,9 @@ try {
     assert.equal(dated.monthly.ledger.filter((entry) => entry.kind === 'salary').length, 12, 'salary once monthly');
     assert.equal(state.player.age, 24, 'birthday exactly once');
     assert.equal(dated.attention.used.social.length, 1, 'one social scene');
+    assert.equal(state.socialLife?.people[0].history.length, 1, 'same social scene records one encounter');
+    assert.equal(decodeSave(JSON.stringify({ version: 8, career: state })).career.socialLife.people[0].id,
+      state.socialLife.people[0].id, 'social identity survives save validation');
     assert.ok(dated.attention.used.dilemma.length <= 2, 'dilemma cap');
     assert.ok(dated.attention.used.sport.length <= 3, 'sports budget');
     const tables = calendarLeagueTables(dated);
@@ -97,7 +105,7 @@ try {
     const step = advanceCareerCalendar(moved, `before-transfer:${transferSteps}`);
     moved = step.state;
     if (step.pendingFixture) moved = resolveCareerCalendarFinal(moved, step.pendingFixture.id, true);
-    if (step.pendingEvent) moved = resolveCalendarCareerEvent(moved, step.pendingEvent.id, 0);
+    if (step.pendingEvent) moved = resolveCalendarCareerEvent(moved, step.pendingEvent.id, 0, answerFor(moved, step.pendingEvent.id));
   }
   assert.ok(moved.datedSeason.monthly.processedMonths.includes('2026-06'), 'June finished before transfer');
   const titlesBeforeTransfer = calendarCampaigns(moved.datedSeason, 'flamengo')
@@ -120,7 +128,7 @@ try {
     const step = advanceCareerCalendar(moved, `after-transfer:${transferSteps}`);
     moved = step.state;
     if (step.pendingFixture) moved = resolveCareerCalendarFinal(moved, step.pendingFixture.id, false);
-    if (step.pendingEvent) moved = resolveCalendarCareerEvent(moved, step.pendingEvent.id, 0);
+    if (step.pendingEvent) moved = resolveCalendarCareerEvent(moved, step.pendingEvent.id, 0, answerFor(moved, step.pendingEvent.id));
     movedDone = step.finished;
   }
   assert.ok(movedDone, 'transferred career finishes');
@@ -179,7 +187,7 @@ try {
     const step = advanceCareerCalendar(brazilToEuro, `short:${shortSteps}`);
     brazilToEuro = step.state;
     if (step.pendingFixture) brazilToEuro = resolveCareerCalendarFinal(brazilToEuro, step.pendingFixture.id, false);
-    if (step.pendingEvent) brazilToEuro = resolveCalendarCareerEvent(brazilToEuro, step.pendingEvent.id, 0);
+    if (step.pendingEvent) brazilToEuro = resolveCalendarCareerEvent(brazilToEuro, step.pendingEvent.id, 0, answerFor(brazilToEuro, step.pendingEvent.id));
     shortDone = step.finished;
   }
   assert.ok(shortDone);

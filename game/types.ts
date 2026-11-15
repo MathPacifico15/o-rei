@@ -331,6 +331,8 @@ export interface SeasonResult {
 }
 
 export interface CareerState {
+  /** Pessoas e cenas sociais preservadas entre temporadas. Ausente em saves anteriores. */
+  socialLife?: import('./social-life').SocialLife;
   /** Agenda datada da temporada em andamento. Ausente em saves antigos. */
   datedSeason?: import('./calendar-career').DatedSeasonState;
   /** Segmentos de clube preservados nas viradas e transferências. */

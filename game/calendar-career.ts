@@ -13,6 +13,7 @@ import {
 import type { CareerState, CampaignResult, CareerEvent, ContractRole, LeagueTable } from './types';
 import { domainSeed } from './vnext';
 import { createMatchMoment, resolveMatchMoment, type MatchMoment, type MatchMomentResult } from './match-moments';
+import { ensureSocialLife, resolveSocialScene, type SocialPerson } from './social-life';
 
 export interface DatedCareerEvent { id: string; date: string; kind: 'social'|'dilemma'; event: CareerEvent; shown: boolean }
 
@@ -402,18 +403,22 @@ export function advanceCareerCalendar(state: CareerState, commandId: string): { 
   return { state: { ...state, player, balance: closed.state.wallet, datedSeason: nextDated }, finished, delayMs: closed.suggestedDelayMs };
 }
 
-export function resolveCalendarCareerEvent(state: CareerState, eventId: string, choiceIndex: number): CareerState {
+export function resolveCalendarCareerEvent(state: CareerState, eventId: string, choiceIndex: number,
+  socialAnswer?: SocialPerson['preference']): CareerState {
   const dated = state.datedSeason;
   if (!dated || dated.pendingEventId !== eventId) throw new Error('Evento não está pendente');
   const planned = dated.eventPlan.find((item) => item.id === eventId);
   const choice = planned?.event.choices[choiceIndex];
   if (!planned || !choice) throw new Error('Escolha inválida');
+  const life = planned.kind === 'social' ? ensureSocialLife(state.socialLife, state.seed, dated.calendar.season.id, planned.date) : state.socialLife;
+  if (planned.kind === 'social' && !socialAnswer) throw new Error('Conclua a interação social antes de escolher');
+  const socialResult = planned.kind === 'social' ? resolveSocialScene(life!, eventId, planned.date, choice.label, socialAnswer!) : undefined;
   const budget = consumeAttention(dated.attention, planned.kind, eventId);
   const player = { ...state.player, form: Math.max(0, Math.min(100, state.player.form + (choice.form ?? 0))),
     fame: Math.max(0, Math.min(100, state.player.fame + (choice.fame ?? 0))),
     clubIdolatry: { ...state.player.clubIdolatry,
       [state.player.clubId]: Math.max(0, Math.min(100, (state.player.clubIdolatry[state.player.clubId] ?? 0) + (choice.idolatry ?? 0))) } };
-  return { ...state, player, datedSeason: { ...dated, attention: budget, pendingEventId: undefined,
+  return { ...state, player, socialLife: socialResult?.life ?? life, datedSeason: { ...dated, attention: budget, pendingEventId: undefined,
     monthly: { ...dated.monthly, fame: player.fame },
     eventActions: [...dated.eventActions, { id: `event:${eventId}`, date: planned.date, kind: 'event',
       happinessDelta: planned.kind === 'social' ? 2 : 0 }],
