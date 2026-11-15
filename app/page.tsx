@@ -32,7 +32,7 @@ import { SeasonCalendar, type SeasonCalendarEdition } from "@/components/season-
 import { advanceCareerCalendar, calendarCampaigns, calendarLeagueTables, calendarPlayerPerformance, enterDatedSeason, resolveCalendarCareerEvent, resolveCareerCalendarFinal, transferWithinCalendar } from "@/game/calendar-career";
 import { clubEditionStatus } from "@/game/calendar-fixtures";
 import { consumeAttention, missingRequiredAttention } from "@/game/calendar-budget";
-import { normalMiniResultToMoment, normalMomentObjective } from "@/game/minigame-moment-bridge";
+import { normalMiniResultToMoment, selectCompatibleMomentGame } from "@/game/minigame-moment-bridge";
 import type { MiniResult } from "@/game/minigame-engine";
 import type { MatchMoment } from "@/game/match-moments";
 const Special3DScene = lazy(() => import("@/components/special3d-scene"));
@@ -305,16 +305,12 @@ export default function Home() {
             events: [], finalOpportunity: true, cupFinal: final, finals: [final],
             leagueId: career.leagueAssignments[career.player.clubId], clubId: career.player.clubId,
           };
-          const game = gameForFinal(final, career.seed + career.season, outcome.state.campaignMiniGames, outcome.state.recentMiniGameIds);
-          const normalObjective = normalMomentObjective(game, career.player.position);
-          const momentObjective = normalObjective === 'goal' ? outcome.state.datedSeason?.pendingMoment?.objective ?? 'score'
-            : normalObjective === 'assist' ? 'assist' : normalObjective === 'save' ? 'protectLead' : 'createChance';
-          const prepared = { ...outcome.state, datedSeason: outcome.state.datedSeason && {
-            ...outcome.state.datedSeason, pendingMoment: outcome.state.datedSeason.pendingMoment && {
-              ...outcome.state.datedSeason.pendingMoment, objective: momentObjective,
-            },
-          } } as CareerState;
-          setCareer(rememberGame(prepared, game, final)); setLastResult(interim); setActiveGame(game);
+          const candidate = gameForFinal(final, career.seed + career.season, outcome.state.campaignMiniGames, outcome.state.recentMiniGameIds);
+          const objective = outcome.state.datedSeason?.pendingMoment?.objective;
+          if (!objective) throw new Error('Objetivo da partida ausente');
+          const game = selectCompatibleMomentGame(candidate, { objective, position: career.player.position,
+            recent: career.recentMiniGameIds, seed: career.seed + career.season });
+          setCareer(rememberGame(outcome.state, game, final)); setLastResult(interim); setActiveGame(game);
           setGameAttempt(0); setCalendarRunning(false);
           return;
         }

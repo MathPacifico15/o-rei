@@ -1,5 +1,6 @@
 import type { MiniResult } from './minigame-engine';
-import type { MiniGameDefinition, MiniGameId } from './minigames';
+import { minigames, type MiniGameDefinition, type MiniGameId } from './minigames';
+import type { MomentObjective } from './match-moments';
 import type { Position } from './types';
 
 export type NormalMomentObjective = 'goal' | 'assist' | 'save' | 'chance';
@@ -30,6 +31,22 @@ export function normalMomentObjective(game: MiniGameDefinition, position: Positi
   if (position === 'GOL') return 'save';
   if (game.mode === 'throughPass') return 'assist';
   return 'goal';
+}
+
+/** Keep the already persisted match objective; select a modality that can express it. */
+export function selectCompatibleMomentGame(candidate: MiniGameDefinition, options: {
+  position: Position; objective: MomentObjective; recent?: MiniGameId[]; seed: number;
+}): MiniGameDefinition {
+  const needed: NormalMomentObjective = options.objective === 'assist' ? 'assist'
+    : options.objective === 'createChance' ? 'chance' : options.objective === 'protectLead' ? 'save' : 'goal';
+  if (normalMomentObjective(candidate, options.position) === needed) return candidate;
+  const compatible = minigames.filter((game) => !game.exclusive
+    && (!game.positions || game.positions.includes(options.position))
+    && normalMomentObjective(game, options.position) === needed);
+  const fresh = compatible.filter((game) => game.id !== options.recent?.at(-1));
+  const pool = fresh.length ? fresh : compatible;
+  if (!pool.length) throw new Error('Nenhum minijogo compatível com o objetivo em campo');
+  return { ...pool[Math.abs(options.seed) % pool.length], difficulty: candidate.difficulty };
 }
 
 export function normalMiniResultToMoment(result: MiniResult, game: MiniGameDefinition, options: {

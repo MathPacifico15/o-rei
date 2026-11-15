@@ -130,6 +130,11 @@ try {
   ], 'salaries follow old and new contracts once per month');
   assert.equal(moved.datedSeason.attention.used.social.length, 1);
   assert.equal(decodeSave(JSON.stringify({ version: 8, career: moved })).career.datedSeason.clubStints.length, 2);
+  const settledPerformance = calendarPlayerPerformance(moved.datedSeason, moved);
+  const changedContract = { ...moved, contract: { ...moved.contract, role: 'promessa', expectedMinutes: 0 },
+    player: { ...moved.player, injuries: 9 } };
+  assert.deepEqual(calendarPlayerPerformance(moved.datedSeason, changedContract), settledPerformance,
+    'past minutes and statistics cannot change after a later contract or injury');
   const transferCampaigns = calendarCampaigns(moved.datedSeason, moved.player.clubId);
   assert.ok(titlesBeforeTransfer.every((title) => transferCampaigns.some((campaign) =>
     campaign.competitionId === title.competitionId && campaign.clubId === 'flamengo' && campaign.status === 'champion')));

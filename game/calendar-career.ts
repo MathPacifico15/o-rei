@@ -10,7 +10,7 @@ import {
   attentionLimit, calendarSeed, closeCalendarMonth, consumeAttention, createAttentionBudget, setWorldCupCall, type AttentionBudget,
   type MonthlyAction, type MonthlyState,
 } from './calendar-budget';
-import type { CareerState, CampaignResult, CareerEvent, LeagueTable } from './types';
+import type { CareerState, CampaignResult, CareerEvent, ContractRole, LeagueTable } from './types';
 import { domainSeed } from './vnext';
 import { createMatchMoment, resolveMatchMoment, type MatchMoment, type MatchMomentResult } from './match-moments';
 
@@ -28,6 +28,7 @@ export interface DatedSeasonState {
   pendingFixtureId?: string;
   pendingMoment?: MatchMoment;
   momentResults?: MatchMomentResult[];
+  fixtureAppearances?: Record<string, { clubId: string; played: boolean; role: ContractRole; expectedMinutes: number; injured: boolean }>;
   simulatedDecisions?: string[];
   pendingEventId?: string;
   eventPlan: DatedCareerEvent[];
@@ -316,14 +317,23 @@ export function advanceCareerCalendar(state: CareerState, commandId: string): { 
     const pendingMoment = dated.pendingMoment ?? createMatchMoment({ fixture, edition, careerSeed: state.seed,
       playerId: state.player.id, playerClubId: state.player.clubId, position: state.player.position,
       effectiveAttributesSnapshot: { ...state.player.attributes }, strengths: strengthMap(state) });
-    return { state: { ...state, datedSeason: { ...dated, pendingMoment } }, pendingFixture: fixture, finished: false, delayMs: 0 };
+    const fixtureAppearances = { ...dated.fixtureAppearances,
+      [fixture.id]: dated.fixtureAppearances?.[fixture.id] ?? { clubId: state.player.clubId, played: true,
+        role: state.contract.role, expectedMinutes: state.contract.expectedMinutes, injured: false } };
+    return { state: { ...state, datedSeason: { ...dated, pendingMoment, fixtureAppearances } }, pendingFixture: fixture, finished: false, delayMs: 0 };
   }
   if (dated.pendingEventId) return { state: { ...state, datedSeason: dated }, pendingEvent: dated.eventPlan.find((item) => item.id === dated.pendingEventId)?.event, finished: false, delayMs: 0 };
   if (dated.monthly.processedMonths.includes(dated.calendar.season.endDate.slice(0, 7))) return { state: { ...state, datedSeason: dated }, finished: true, delayMs: 0 };
   const target = nextCalendarDate(dated);
   const simulatedDecisions: string[] = [];
+  const fixtureAppearances = { ...(dated.fixtureAppearances ?? {}) };
   const playable = (fixture: Fixture, edition: CompetitionEdition) => {
     if (fixture.homeId !== state.player.clubId && fixture.awayId !== state.player.clubId) return false;
+    const played = state.player.injuries <= 0 && participationForRole(state.contract.role, state.contract.expectedMinutes,
+      state.seed, dated.calendar.season.id, fixture.id, state.player.id);
+    fixtureAppearances[fixture.id] = { clubId: state.player.clubId, played, role: state.contract.role,
+      expectedMinutes: state.contract.expectedMinutes, injured: state.player.injuries > 0 };
+    if (!played) return false;
     const isFinal = fixture.phase === 'final';
     const competition = competitions.find((item) => item.id === edition.competitionId);
     const opponentId = fixture.homeId === state.player.clubId ? fixture.awayId : fixture.homeId;
@@ -339,12 +349,11 @@ export function advanceCareerCalendar(state: CareerState, commandId: string): { 
       if (isFinal) simulatedDecisions.push(fixture.id);
       return false;
     }
-    return state.player.injuries <= 0 && participationForRole(state.contract.role, state.contract.expectedMinutes,
-      state.seed, dated.calendar.season.id, fixture.id, state.player.id);
+    return true;
   };
   const before = dated.calendar.editions.flatMap((edition) => edition.fixtures).filter((fixture) => fixture.status === 'complete').length;
   const stepped = advanceCalendarToDate(dated.calendar, target, strengthMap(state), playable);
-  let nextDated: DatedSeasonState = { ...dated, calendar: stepped.calendar,
+  let nextDated: DatedSeasonState = { ...dated, calendar: stepped.calendar, fixtureAppearances,
     simulatedDecisions: [...new Set([...(dated.simulatedDecisions ?? []), ...simulatedDecisions])],
     processedCommandIds: [...dated.processedCommandIds, commandId].slice(-128) };
   if (stepped.pendingFixture) {
@@ -444,8 +453,9 @@ export function calendarPlayerPerformance(dated: DatedSeasonState, state: Career
       && (fixture.homeId === item.clubId || fixture.awayId === item.clubId));
     if (!stint) continue;
     const moment = dated.momentResults?.find((item) => item.fixtureId === fixture.id);
-    const played = !!moment || (state.player.injuries <= 0 && participationForRole(state.contract.role,
-      state.contract.expectedMinutes, state.seed, seasonId, fixture.id, state.player.id));
+    const played = (!!moment || dated.fixtureAppearances?.[fixture.id]?.played)
+      ?? (state.player.injuries <= 0 && participationForRole(state.contract.role,
+        state.contract.expectedMinutes, state.seed, seasonId, fixture.id, state.player.id));
     if (!played) {
       if (domainSeed(state.seed, seasonId, 'player-bench', fixture.id, 0) % 4 !== 0) benchAppearances++;
       continue;
