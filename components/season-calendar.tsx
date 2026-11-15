@@ -42,6 +42,7 @@ export interface SeasonCalendarProps {
   editions: SeasonCalendarEdition[];
   onAdvance?: () => void;
   advancing?: boolean;
+  simulatedDecisions?: number;
 }
 
 const monthFormatter = new Intl.DateTimeFormat("pt-BR", { month: "short", timeZone: "UTC" });
@@ -102,7 +103,7 @@ function fixtureLabel(fixture: SeasonCalendarFixture): string {
   return "Jogado";
 }
 
-export function SeasonCalendar({ seasonStart, seasonEnd, currentDate, editions, onAdvance, advancing = false }: SeasonCalendarProps) {
+export function SeasonCalendar({ seasonStart, seasonEnd, currentDate, editions, onAdvance, advancing = false, simulatedDecisions = 0 }: SeasonCalendarProps) {
   const start = parseDate(seasonStart);
   const end = parseDate(seasonEnd);
   const now = parseDate(currentDate);
@@ -176,6 +177,7 @@ export function SeasonCalendar({ seasonStart, seasonEnd, currentDate, editions, 
 
     <footer className="season-calendar__footer">
       <p>Você pode ter <strong>até 3 momentos em campo neste ano</strong>, conforme jogos, classificação e disponibilidade.</p>
+      {simulatedDecisions > 0 && <p role="status">{simulatedDecisions} decisão{simulatedDecisions === 1 ? '' : 'ões'} simulada{simulatedDecisions === 1 ? '' : 's'} após o limite de momentos jogáveis.</p>}
       {onAdvance && <button type="button" onClick={onAdvance} disabled={advancing} aria-busy={advancing}>
         {advancing ? "Avançando…" : "Avançar ao próximo marco"}<span aria-hidden="true"> →</span>
       </button>}

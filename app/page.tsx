@@ -32,6 +32,9 @@ import { SeasonCalendar, type SeasonCalendarEdition } from "@/components/season-
 import { advanceCareerCalendar, calendarCampaigns, calendarLeagueTables, calendarPlayerPerformance, enterDatedSeason, resolveCalendarCareerEvent, resolveCareerCalendarFinal, transferWithinCalendar } from "@/game/calendar-career";
 import { clubEditionStatus } from "@/game/calendar-fixtures";
 import { consumeAttention, missingRequiredAttention } from "@/game/calendar-budget";
+import { normalMiniResultToMoment, normalMomentObjective } from "@/game/minigame-moment-bridge";
+import type { MiniResult } from "@/game/minigame-engine";
+import type { MatchMoment } from "@/game/match-moments";
 const Special3DScene = lazy(() => import("@/components/special3d-scene"));
 import { applyCard, applyCareerCard, applyFinalConsequence, applySeasonEvolution, baseAttributes, chooseUpgradeCards, clubCompetesIn, clubs, competitions, computeOvr, countries, createMarketWindow, prepareMarketWindow, difficultyForFinal, generationalAttributes, legacy, miniGameForFinal, miniGameForSeed, minigames, mulberry32, positionAttributeKeys, resolveWorldMatch, shouldRetire, simulateSeason, supabaseCareer, worldMatchDifficulty, type CareerEvent, type CareerState, type Club, type EvolutionFocus, type MiniGameDefinition, type MiniGameId, type Player, type Position, type SeasonEvolution, type SeasonResult, type UpgradeCard } from "@/game";
 
@@ -292,7 +295,7 @@ export default function Home() {
           const competition = competitions.find((item) => item.id === edition?.competitionId);
           const opponentId = fixture.homeId === career.player.clubId ? fixture.awayId : fixture.homeId;
           const final: NonNullable<SeasonResult['cupFinal']> = {
-            competitionId: edition?.competitionId ?? '', competitionName: competition?.name ?? 'Final',
+            competitionId: edition?.competitionId ?? '', competitionName: `${competition?.name ?? 'Jogo'} · ${fixture.phase}`,
             opponentClubId: opponentId, opponentClubName: clubs.find((item) => item.id === opponentId)?.name ?? opponentId,
             stakes: 'cup', phase: 'title', scope: 'club', campaignId: edition?.id,
             decisionId: fixture.id,
@@ -303,7 +306,15 @@ export default function Home() {
             leagueId: career.leagueAssignments[career.player.clubId], clubId: career.player.clubId,
           };
           const game = gameForFinal(final, career.seed + career.season, outcome.state.campaignMiniGames, outcome.state.recentMiniGameIds);
-          setCareer(rememberGame(outcome.state, game, final)); setLastResult(interim); setActiveGame(game);
+          const normalObjective = normalMomentObjective(game, career.player.position);
+          const momentObjective = normalObjective === 'goal' ? outcome.state.datedSeason?.pendingMoment?.objective ?? 'score'
+            : normalObjective === 'assist' ? 'assist' : normalObjective === 'save' ? 'protectLead' : 'createChance';
+          const prepared = { ...outcome.state, datedSeason: outcome.state.datedSeason && {
+            ...outcome.state.datedSeason, pendingMoment: outcome.state.datedSeason.pendingMoment && {
+              ...outcome.state.datedSeason.pendingMoment, objective: momentObjective,
+            },
+          } } as CareerState;
+          setCareer(rememberGame(prepared, game, final)); setLastResult(interim); setActiveGame(game);
           setGameAttempt(0); setCalendarRunning(false);
           return;
         }
@@ -480,14 +491,22 @@ export default function Home() {
     setCareer(rememberClubMilestones(settled)); setLastResult(resolved); setActiveGame(null);
     if (!won && cupFinal.stakes !== "titleAndPromotion") finishSeason();
   }
-  function completeMiniGame(won: boolean) {
+  function completeMiniGame(miniResult: MiniResult) {
+    const won = miniResult.won;
     setToast(null);
     if (!career || !lastResult?.cupFinal || lastResult.cupFinal.won !== undefined) return;
     if (career.datedSeason?.pendingFixtureId && lastResult.cupFinal.decisionId === career.datedSeason.pendingFixtureId) {
       try {
-        const next = resolveCareerCalendarFinal(career, career.datedSeason.pendingFixtureId, won);
+        if (!activeGame) throw new Error('Minijogo da decisão não está ativo');
+        const input = normalMiniResultToMoment(miniResult, activeGame, { decisionId: career.datedSeason.pendingFixtureId,
+          fixtureId: career.datedSeason.pendingFixtureId, position: career.player.position });
+        if (!input) throw new Error('Treino não resolve uma partida da carreira');
+        const next = resolveCareerCalendarFinal(career, input.fixtureId, input.won, input.gameId);
+        const completed = next.datedSeason?.calendar.editions.flatMap((edition) => edition.fixtures)
+          .find((fixture) => fixture.id === career.datedSeason?.pendingFixtureId);
+        const score = completed?.score;
         setCareer(next); setActiveGame(null); setLastResult(career.history.at(-1) ?? null);
-        setGameAttempt(0); setToast(won ? 'Final vencida. O calendário continua.' : 'Final perdida. A campanha termina nesta edição.');
+        setGameAttempt(0); setToast(`${won ? 'Jogada concluída' : 'Oportunidade desperdiçada'} · ${score ? `${score.home}–${score.away}` : 'partida encerrada'}. O calendário continua.`);
         setCalendarRunning(true);
       } catch (error) { setToast(error instanceof Error ? error.message : 'Resultado da final inválido.'); }
       return;
@@ -521,20 +540,11 @@ export default function Home() {
     const soften = (value = 0) => value;
 
     if (choice.finalOutcome && lastResult?.cupFinal) {
-      const won = choice.finalOutcome === "win";
-      const cupFinal = { ...lastResult.cupFinal, won };
-      const resolved = { ...lastResult, cupFinal, title: won && cupFinal.stakes !== "promotion" ? cupFinal.competitionName : lastResult.title };
-      if (won && cupFinal.stakes !== "promotion" && cupFinal.stakes !== "relegation") {
-        player.titles.push(cupFinal.competitionName);
-        player.clubIdolatry[player.clubId] = Math.min(100, (player.clubIdolatry[player.clubId] ?? 0) + 9);
-      }
-      const history = [...career.history];
-      history[history.length - 1] = resolved;
-      setCareer(settleFinal(player, history, cupFinal, won)!);
-      setLastResult(resolved);
-      setEventQueue([]);
-      setToast(null);
-      if (won) { setCelebration((cupFinal.stakes === "promotion" || cupFinal.stakes === "titleAndPromotion") ? { title: cupFinal.competitionName, access: competitions.find((entry) => entry.id === cupFinal.targetLeagueId)?.name ?? "nova divisão" } : { title: cupFinal.competitionName }); setScreen("celebration"); } else finishSeason();
+      const final = lastResult.cupFinal;
+      const game = gameForFinal(final, career.seed + career.season, career.campaignMiniGames, career.recentMiniGameIds);
+      setCareer(rememberGame(career, game, final));
+      setEvent(null); setEventQueue([]); setGameAttempt(0); setActiveGame(game);
+      setToast("A decisão será resolvida em campo.");
       return;
     }
 
@@ -708,7 +718,7 @@ function MarketPanel({career,club,onProposal,onNegotiate,onStay,onCountry}:{care
   return <section className="inline-event market-inline"><small>{market.kind==="loan"?"EMPRÉSTIMOS":"JANELA DE MERCADO"} · {market.offers.length} PROPOSTAS</small><h3>Escolha seu próximo caminho.</h3><p>{market.preferredCountry?`Busca priorizada: ${market.preferredCountry}. `:"Busca mundial. "}{market.kind==="loan"?"O retorno ao clube de origem acontece ao fim do empréstimo.":"A apresentação ao novo clube ocorre na próxima temporada."}</p>{market.offers.length<5&&<p>Há poucas propostas para este perfil nesta janela.</p>}<p>Uma negociação por clube: 55% de aceitação, 30% de recusa mantendo a oferta e 15% de retirada.</p><button onClick={onStay}>{market.kind==="loan"?"VOLTAR SEM EMPRÉSTIMO":"PERMANECER SEM RENOVAR"}</button><div className="inline-offers">{market.offers.map(offer=>{const target=clubs.find(item=>item.id===offer.clubId)??club;const league=competitions.find(item=>item.id===(career.leagueAssignments[target.id]??target.leagueId));const used=career.negotiatedOffers?.includes(`${career.season}:${market.kind??"transfer"}:${offer.clubId}`)||career.negotiatedOffers?.includes(`${career.season}:${offer.clubId}`);return <article key={offer.clubId}><ClubCrest club={target} small/><div><b>{target.name}</b><span>{target.country} · {league?.name??"Liga"} · {offer.role.toUpperCase()} · {offer.seasons} {offer.seasons===1?"ano":"anos"} · {offer.expectedMinutes}% dos jogos</span><strong>{formatMonthlySalary(offer.monthlySalary)}</strong><small>{offer.idolatryChange<0?`${offer.idolatryChange} idolatria ao sair`:market.kind==="loan"?"Retorno ao clube de origem":"Nova oportunidade"}</small><div className="market-negotiations"><button disabled={used} onClick={()=>onNegotiate(offer.clubId,"salary")}>NEGOCIAR SALÁRIO ATÉ +12%</button><button disabled={used||offer.role==="estrela"} onClick={()=>onNegotiate(offer.clubId,"role")}>NEGOCIAR PAPEL</button>{market.kind!=="loan"&&<button disabled={used||offer.seasons>=5} onClick={()=>onNegotiate(offer.clubId,"duration")}>NEGOCIAR +1 ANO</button>}</div></div><button onClick={()=>onProposal(offer)}>ASSINAR</button></article>})}</div>{market.kind!=="loan"&&<button className="market-renewal" onClick={()=>onProposal(market.renewal)}><ClubCrest club={club} small/> RENOVAR COM {club.name.toUpperCase()} · {market.renewal.expectedMinutes}% DOS JOGOS · {formatMonthlySalary(market.renewal.monthlySalary)}</button>}</section>;
 }
 
-function Career({ career, club, result, event, seasonSummary, seasonConsequences, upgradeReady, calendarRunning, calendarFast, onToggleCalendarFast, onChooseEvent, onChooseCard, onChooseEvolution, onSkipCard, onRedrawCards, toast, onDismiss, onPlay, onShop, onRenew, onProposal, onNegotiate, onStay, onLoan, onCountry, onExit, onAvatarChange, activeGame, gameAttempt, onRestartGame, onFinishGame }: { career: CareerState; club: Club; result: SeasonResult | null; event: CareerEvent | null; seasonSummary: boolean; seasonConsequences: string[]; upgradeReady: boolean; calendarRunning: boolean; calendarFast: boolean; onToggleCalendarFast: () => void; onChooseEvent: (index: number) => void; onChooseCard: (card: UpgradeCard) => void; onChooseEvolution: (focus: EvolutionFocus) => void; onSkipCard: () => void; onRedrawCards: () => void; toast: string | null; onDismiss: () => void; onPlay: () => void; onShop: () => void; onRenew: () => void; onNegotiate:(clubId:string,priority:"salary"|"role"|"duration")=>void; onStay:()=>void; onLoan:()=>void; onCountry:(country:string)=>void; onExit:()=>void; onAvatarChange:(avatar:AvatarIdentity)=>void; onProposal: (offer: NonNullable<CareerState["marketWindow"]>["offers"][number] | NonNullable<CareerState["marketWindow"]>["renewal"]) => void; activeGame: MiniGameDefinition | null; gameAttempt: number; onRestartGame: () => void; onFinishGame: (won: boolean) => void }) {
+  function Career({ career, club, result, event, seasonSummary, seasonConsequences, upgradeReady, calendarRunning, calendarFast, onToggleCalendarFast, onChooseEvent, onChooseCard, onChooseEvolution, onSkipCard, onRedrawCards, toast, onDismiss, onPlay, onShop, onRenew, onProposal, onNegotiate, onStay, onLoan, onCountry, onExit, onAvatarChange, activeGame, gameAttempt, onRestartGame, onFinishGame }: { career: CareerState; club: Club; result: SeasonResult | null; event: CareerEvent | null; seasonSummary: boolean; seasonConsequences: string[]; upgradeReady: boolean; calendarRunning: boolean; calendarFast: boolean; onToggleCalendarFast: () => void; onChooseEvent: (index: number) => void; onChooseCard: (card: UpgradeCard) => void; onChooseEvolution: (focus: EvolutionFocus) => void; onSkipCard: () => void; onRedrawCards: () => void; toast: string | null; onDismiss: () => void; onPlay: () => void; onShop: () => void; onRenew: () => void; onNegotiate:(clubId:string,priority:"salary"|"role"|"duration")=>void; onStay:()=>void; onLoan:()=>void; onCountry:(country:string)=>void; onExit:()=>void; onAvatarChange:(avatar:AvatarIdentity)=>void; onProposal: (offer: NonNullable<CareerState["marketWindow"]>["offers"][number] | NonNullable<CareerState["marketWindow"]>["renewal"]) => void; activeGame: MiniGameDefinition | null; gameAttempt: number; onRestartGame: () => void; onFinishGame: (result: MiniResult) => void }) {
   const player = career.player, ovr = computeOvr(player), idolatry = player.clubIdolatry[player.clubId] ?? 0;
   const top = positionAttributeKeys[player.position].map((key) => [key, player.attributes[key]] as const);
   const seasonGames = result?.games ?? player.games, seasonGoals = result?.goals ?? player.goals, seasonAssists = result?.assists ?? player.assists;
@@ -736,7 +746,7 @@ function Career({ career, club, result, event, seasonSummary, seasonConsequences
           <h2>{result?.nationalTeamTitle ? "CAMPEÃO PELA SELEÇÃO" : result?.title ? "A TEMPORADA FOI SUA" : seasonGames ? "A HISTÓRIA CONTINUA" : "PRONTO PARA ESTREAR?"}</h2>
           <p>{result?.nationalTeamTitle ? `${player.name} conquistou a ${result.nationalTeamTitle} representando ${player.nationality}.` : result ? `${player.name} fechou o ano com números que a torcida vai lembrar.` : `Seu caminho no ${club.name} começa agora. Toda temporada deixa uma marca.`}</p>
           <div className="club-season"><ClubCrest club={club} /><div><b>{clubs.find(c=>c.id===result?.clubId)?.name ?? club.name}</b><span>{result?.leagueName ?? career.currentCompetition}</span></div></div>
-          {career.datedSeason && <SeasonCalendar seasonStart={career.datedSeason.calendar.season.startDate} seasonEnd={career.datedSeason.calendar.season.endDate} currentDate={career.datedSeason.calendar.currentDate} editions={calendarView(career)} advancing={calendarRunning} />}
+          {career.datedSeason && <SeasonCalendar seasonStart={career.datedSeason.calendar.season.startDate} seasonEnd={career.datedSeason.calendar.season.endDate} currentDate={career.datedSeason.calendar.currentDate} editions={calendarView(career)} advancing={calendarRunning} simulatedDecisions={career.datedSeason.simulatedDecisions?.length ?? 0} />}
           {career.datedSeason && <button className="market-action" type="button" onClick={onToggleCalendarFast} aria-pressed={calendarFast}>MODO {calendarFast ? "RÁPIDO" : "NORMAL"} · alterar ritmo</button>}
           <div className="season-stats"><StatTile value={seasonGames} label="JOGOS" /><StatTile value={seasonGoals} label="GOLS" accent /><StatTile value={seasonAssists} label="ASSIST." accent={player.position === "MEI"} /><StatTile value={result?.rating ?? (seasonGames ? seasonRating : "—")} label="NOTA" /><StatTile value={`US$ ${(((result?.annualEarnings ?? 0) / 1_000_000)).toFixed(2)}M`} label="GANHOS" gold /></div>
           <button className="play-button" onClick={onPlay} disabled={Boolean(event || career.marketWindow || activeGame || upgradeReady || career.pendingEvolution)}>{calendarRunning ? "PAUSAR CALENDÁRIO" : event ? "RESOLVA A DECISÃO ABAIXO" : career.marketWindow ? "RESOLVA AS PROPOSTAS ABAIXO" : activeGame ? "RESOLVA O MINIGAME ABAIXO" : career.datedSeason ? "RETOMAR CALENDÁRIO" : "CONTINUAR"}</button>
@@ -746,7 +756,7 @@ function Career({ career, club, result, event, seasonSummary, seasonConsequences
           {seasonSummary && result && <section className="inline-event season-summary"><small>RESUMO DA TEMPORADA · {result.season} · TEMPORADA {career.history.length}</small><h3>{competitions.find((entry)=>entry.id===result.leagueId)?.flag ?? "🏆"} {result.leagueName ?? career.currentCompetition}</h3><p><b>{clubs.find((entry)=>entry.id===result.clubId)?.name ?? club.name}</b> · divisão {result.division ?? "—"} · {result.leaguePosition}º lugar com {result.leaguePoints} pontos. {result.access === "promoted" ? "A classificação garantiu o acesso." : result.access === "stayed" ? "A Copa do Acesso não mudou a divisão." : result.relegated ? "A campanha regular terminou em rebaixamento." : "Campanha regular encerrada."}</p><div className="season-stats"><StatTile value={result.games} label="JOGOS" /><StatTile value={player.position === "GOL" ? result.cleanSheets : result.goals} label={player.position === "GOL" ? "JOGOS SEM GOLS" : "GOLS"} accent /><StatTile value={result.assists} label="ASSIST." /><StatTile value={result.rating ?? seasonRating} label="NOTA" /><StatTile value={`US$ ${((result.annualEarnings ?? 0) / 1_000_000).toFixed(2)}M`} label="GANHOS" gold /></div><details className="league-details"><summary>VER CLASSIFICAÇÃO · pontos, saldo e gols marcados</summary><div className="league-scroll"><table><thead><tr><th>Pos.</th><th>Clube</th><th>J</th><th>V</th><th>E</th><th>D</th><th>SG</th><th>Pts</th></tr></thead><tbody>{career.leagueTables[result.leagueId ?? ""]?.entries.map(row=><tr key={row.clubId}><td>{row.position}</td><td>{clubs.find(c=>c.id===row.clubId)?.name}</td><td>{row.played}</td><td>{row.wins}</td><td>{row.draws}</td><td>{row.losses}</td><td>{row.goalsFor-row.goalsAgainst}</td><td>{row.points}</td></tr>)}</tbody></table></div></details>{career.evolutionRulesVersion===2 && result.evolution && <CareerEvolutionSummary evolution={result.evolution} />}<SeasonCampaignBoard result={result} consequences={seasonConsequences} />{career.pendingEvolution && <EvolutionRadar player={player} evolution={career.pendingEvolution} onChoose={onChooseEvolution} />}{upgradeReady && !career.pendingEvolution && <div className="inline-cards"><div className="card-athlete-head"><AvatarPreview identity={player.avatar} age={player.age} view="front" name={player.name} number={player.shirtNumber}/><b>PRÉ-TEMPORADA · {player.avatar?.nickname??player.name} · ESCOLHA SEU TREINO</b></div><div className="card-grid">{upgradeCards.map((card, index) => <button key={`${card.id}-${index}`} className={`training-card ${card.rarity}`} onClick={() => onChooseCard(card)}><span className="rarity">{card.rarity}</span><b>{card.name}</b><div>{Object.entries(card.changes).map(([key, value]) => <span key={key}>+{value} {attributeLabels[key]}</span>)}</div><i>TREINAR →</i></button>)}</div><button className="text-action" onClick={onSkipCard}>Pular pré-temporada</button></div>}</section>}
           {event && <section className="inline-event"><small>{event.context ? event.context.toUpperCase() : "DECISÃO DE CARREIRA"}</small><h3>{event.title}</h3><p>{event.copy}</p>{event.sponsor && <img className="sponsor-mark" src={event.sponsor.logo} alt="" />}{event.choices.map((choice,index)=><button key={choice.label} onClick={()=>onChooseEvent(index)}>{choice.label}{event.context === "imprensa" && career.shop.activeSeasonal.includes("imprensa") && <small> · Fama {choice.fame ?? 0} · Torcida {choice.idolatry ?? 0} · Forma {choice.form ?? 0}</small>}</button>)}</section>}{career.marketWindow && seasonSummary && !upgradeReady && !career.pendingEvolution && <MarketPanel career={career} club={club} onProposal={onProposal} onNegotiate={onNegotiate} onStay={onStay} onCountry={onCountry} />}
     {activeGame && result?.finalOpportunity && !event && isWorldDecision(result) && <WorldDecisionHeader result={result} game={activeGame} />}
-    {activeGame && result?.finalOpportunity && !event && <MiniGame key={`${result.cupFinal?.campaignId ?? "final"}:${result.cupFinal?.campaignMatchIndex ?? 0}:${result.cupFinal?.attempt ?? "regulation"}:${activeGame.id}:${gameAttempt}`} game={activeGame} seed={career.seed} player={player} playStyle={career.playStyle??"mixed"} result={result} onFinish={onFinishGame} />}
+    {activeGame && result?.finalOpportunity && !event && <MiniGame key={`${result.cupFinal?.campaignId ?? "final"}:${result.cupFinal?.campaignMatchIndex ?? 0}:${result.cupFinal?.attempt ?? "regulation"}:${activeGame.id}:${gameAttempt}`} game={activeGame} seed={career.seed} player={player} playStyle={career.playStyle??"mixed"} result={result} moment={career.datedSeason?.pendingMoment} onFinish={onFinishGame} />}
         </section>
       </div>
       <aside className="trajectory-panel"><div className="trajectory-label">TRAJETÓRIA</div><div className="trajectory-item active"><ClubCrest club={club} small /><div><b>PRÓXIMA · {career.season}</b><span>{club.name} · {career.currentCompetition}</span><small>contrato atual · {career.contract.role}</small></div></div>{career.history.slice(-3).reverse().map((season) => <div className="trajectory-item" key={season.season}><span className="trajectory-dot" /><div><b>{season.season}</b><span>{clubs.find((item) => item.id === season.clubId)?.name ?? "Clube"} · {season.leagueName ?? "Liga"}</span><small>{season.games} JG · {season.goals} GL {season.titles?.length ? `· ${season.titles.length} título(s)` : ""}</small></div></div>)}</aside>
@@ -823,11 +833,12 @@ function Celebration({ celebration, onClose }: { celebration: Celebration; onClo
   const accessOnly = Boolean(celebration.access) && celebration.title === "Jogo do Acesso";
   return <main className="app-shell celebration-shell"><div className="celebration-frame" /><section className="celebration-card"><div className="celebration-rays" /><div className="generic-trophy" aria-label="Troféu dourado">🏆</div>{accessOnly ? <><div className="eyebrow">NOVO CAPÍTULO</div><h1>VOCÊ CONSEGUIU<br />O ACESSO À</h1><h2>{celebration.access}</h2></> : <><div className="eyebrow">NOITE DE GLÓRIA</div><h1>VOCÊ FOI CAMPEÃO<br />DO/DA</h1><h2>{celebration.title}</h2>{celebration.access && <p>ACESSO GARANTIDO À {celebration.access}</p>}</>}<button className="celebration-close" onClick={onClose}>CONTINUAR A HISTÓRIA →</button></section></main>;
 }
-function MiniGame({game,result,onFinish,seed,player,playStyle}:{seed:number;player:Player;playStyle:PlayStyle;game:MiniGameDefinition;result:SeasonResult|null;onFinish:(won:boolean)=>void}) {
+function MiniGame({game,result,moment,onFinish,seed,player,playStyle}:{seed:number;player:Player;playStyle:PlayStyle;game:MiniGameDefinition;result:SeasonResult|null;moment?:MatchMoment;onFinish:(result:MiniResult)=>void}) {
   const difficulty=game.difficulty==='easy'?'easy':game.difficulty==='hard'||game.difficulty==='veryHard'?'hard':'standard';
   const final=result?.cupFinal;
   const challenge:ChallengeContext={attributeLabel:player.position==="GOL"?"Reflexo":"Finalização",finishing:player.position==="GOL"?player.attributes.reflexo:player.attributes.finalizacao,speed:player.attributes.velocidade,identity:playStyle,stakes:final?.stakes==="campaign"||(competitions.find(c=>c.id===final?.competitionId)?.prestige??0)>=85?"high":"normal",campaignRound:(final?.campaignMatchIndex??0)+1};
   const homeClub=clubs.find(club=>club.id===result?.clubId);
   const opponent=clubs.find(club=>club.id===final?.opponentClubId);
-  return <>{final&&result&&!isWorldDecision(result)&&<header className="match-briefing"><small>EM CAMPO · {result.season}</small><h3>{final.competitionName}</h3><div>{final.scope!=='national'&&homeClub&&<><ClubCrest club={homeClub} small/><b>{homeClub.name}</b><span>vs</span></>}{opponent&&<ClubCrest club={opponent} small/>}<b>{final.opponentClubName}</b></div></header>}<MiniGameArena game={game} difficulty={difficulty} challenge={challenge} athlete={{name:player.name,number:player.shirtNumber,age:player.age,avatar:player.avatar}} seed={seed+(result?.season??2026)*101+(result?.cupFinal?.campaignMatchIndex??0)+(final?.attempt==='penalties'?977:0)} context={decisionAttemptKey(seed,result?.season??2026,final)} autoStart={final?.stakes==='campaign'&&(final.campaignMatchIndex??0)>0} onFinish={r=>onFinish(r.won)}/></>;
+  const objectiveLabel = moment && ({ scoreToEqualize:'Marque para empatar',scoreToWin:'Crie a chance de vencer',score:'Amplie a vantagem',assist:'Encontre o passe decisivo',createChance:'Crie uma chance',protectLead:'Proteja o placar' }[moment.objective]);
+  return <>{final&&result&&!isWorldDecision(result)&&<header className="match-briefing"><small>EM CAMPO · {result.season}</small><h3>{final.competitionName}</h3><div>{final.scope!=='national'&&homeClub&&<><ClubCrest club={homeClub} small/><b>{homeClub.name}</b><span>vs</span></>}{opponent&&<ClubCrest club={opponent} small/>}<b>{final.opponentClubName}</b></div>{moment&&<p role="status">{moment.minute}′ · {moment.score.home}–{moment.score.away} · {objectiveLabel}</p>}</header>}<MiniGameArena game={game} difficulty={difficulty} challenge={challenge} athlete={{name:player.name,number:player.shirtNumber,age:player.age,avatar:player.avatar}} seed={seed+(result?.season??2026)*101+(result?.cupFinal?.campaignMatchIndex??0)+(final?.attempt==='penalties'?977:0)} context={decisionAttemptKey(seed,result?.season??2026,final)} autoStart={final?.stakes==='campaign'&&(final.campaignMatchIndex??0)>0} onFinish={onFinish}/></>;
 }

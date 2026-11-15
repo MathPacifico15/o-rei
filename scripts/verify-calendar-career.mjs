@@ -37,9 +37,19 @@ try {
       }
       if (next.pendingFixture) {
         playable++;
+        assert.equal(state.datedSeason.pendingMoment?.fixtureId, next.pendingFixture.id, 'moment saved before gesture');
         const again = advanceCareerCalendar(state, commandId);
         assert.equal(again.state.datedSeason.pendingFixtureId, next.pendingFixture.id, 'reload retains decision');
         state = resolveCareerCalendarFinal(state, next.pendingFixture.id, winFinal);
+        const result = state.datedSeason.momentResults.at(-1);
+        const playedFixture = state.datedSeason.calendar.editions.flatMap((edition) => edition.fixtures)
+          .find((fixture) => fixture.id === next.pendingFixture.id);
+        assert.equal(result.finalScore.home, playedFixture.score.home);
+        assert.equal(result.finalScore.away, playedFixture.score.away);
+        assert.equal(result.playerStats.goals <= result.scoreDelta.home + result.scoreDelta.away, true);
+        assert.equal(decodeSave(JSON.stringify({ version: 8, career: state })).career.datedSeason.momentResults.at(-1).momentId, result.momentId);
+        assert.throws(() => resolveCareerCalendarFinal(state, next.pendingFixture.id, winFinal), /pendente/,
+          'double completion cannot award again');
       }
       if (next.pendingEvent) state = resolveCalendarCareerEvent(state, next.pendingEvent.id, 0);
       finished = next.finished;
