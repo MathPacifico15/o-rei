@@ -10,6 +10,9 @@ import { cappedSalary, initialSalary, renewalSalary } from "@/game/salary";
 import "./career-polish.css";
 import { CareerShop } from "@/components/career-shop";
 import { SocialScene } from "@/components/social-scene";
+import { FamilyArrival } from "@/components/family-arrival";
+import { LifePanel } from "@/components/life-panel";
+import { arriveChild, dueFamilyPlans } from "@/game/family-life";
 
 import "./minigames.css";
 import "./final-tweaks.css";
@@ -521,11 +524,13 @@ export default function Home() {
       setScreen("celebration");
     }
   }
-  function chooseEvent(index: number, socialAnswer?: import('@/game/social-life').SocialPerson['preference']) {
+  function chooseEvent(index: number, socialAnswer?: import('@/game/social-life').SocialPerson['preference'],
+    relationshipAction?: import('@/game/relationships').RelationshipAction,
+    familyKind?: import('@/game/family-life').FamilyPlan['kind']) {
     if (!career || !event) return;
     if (career.datedSeason?.pendingEventId === event.id) {
       try {
-        setCareer(resolveCalendarCareerEvent(career, event.id, index, socialAnswer));
+        setCareer(resolveCalendarCareerEvent(career, event.id, index, socialAnswer, relationshipAction, familyKind));
         setEvent(null); setCalendarRunning(true);
       } catch (error) { setToast(error instanceof Error ? error.message : 'Escolha inválida.'); }
       return;
@@ -637,6 +642,20 @@ export default function Home() {
   {trainingMenu&&<div className="career-overlay training-overlay" role="dialog" aria-modal="true" aria-label="Centro de treino"><section className="shop-wrap training-wrap"><header className="training-heading"><div><small>O REI · CAMPO DE TREINO</small><h2>Prepare a próxima decisão.</h2><p>Escolha um desafio. A dificuldade pode ser ajustada antes de começar.</p></div><button className="training-close" autoFocus onClick={()=>setTrainingMenu(false)}>Voltar ×</button></header><div className="training-catalog"><button className="training-game training-game-world" onClick={()=>{const athlete=career.player;setSpecialProof({version:1,momentId:`proof:${career.seed}:${career.season}:${athlete.id}`,fixtureId:`proof-fixture:${career.season}:${athlete.clubId}`,date:`${career.season}-12-31`,seed:sceneSeed(career.seed,`season:${career.season}`,`proof:${athlete.id}`),minute:87,homeGoals:1,awayGoals:1,finishing:athlete.position==='GOL'?athlete.attributes.reflexo:athlete.attributes.finalizacao,speed:athlete.attributes.velocidade,power:athlete.attributes.forca,playerId:athlete.id,role:athlete.position==='GOL'?'keeper':'outfield',maxAttempts:2,avatar:toSceneAvatar(athlete.avatar,avatarUniformKit(athlete.avatar),athlete.shirtNumber,athlete.name,athlete.age)});setTrainingMenu(false)}}><span className="training-number">3D</span><span><small>PROVA TÉCNICA · SEM EFEITO NA CARREIRA</small><b>Um lance no estádio</b><p>{career.player.position === "GOL" ? "Reposição e defesa em campo tridimensional. Esta cena ainda está em desenvolvimento." : "Passe e chute em campo tridimensional. Esta cena ainda está em desenvolvimento."}</p></span><span className="training-arrow" aria-hidden="true">↗</span></button>{minigames.map((g,index)=><button className={`training-game ${g.exclusive ? "training-game-world" : ""}`} key={g.id} onClick={()=>{setTraining(g);setTrainingMenu(false)}}><span className="training-number">{String(index+1).padStart(2,"0")}</span><span><small>{g.exclusive?'MUNDIAIS':'DECISÕES DA CARREIRA'}</small><b>{g.name}</b><p>{g.description}</p></span><span className="training-arrow" aria-hidden="true">↗</span></button>)}</div><p className="training-note">Prática livre. Os resultados do treino não alteram sua carreira.</p></section></div>}
   {specialProof&&<Suspense fallback={<div className="career-overlay" role="status">Carregando estádio 3D…</div>}><Special3DScene context={specialProof} onClose={(outcome)=>{setSpecialProof(null);if(outcome)setToast("Prova 3D concluída. O placar da carreira não foi alterado.")}}/></Suspense>}
   {training&&<MiniGameArena game={training} context="treino" onClose={()=>setTraining(null)} onFinish={()=>{setTraining(null);setToast(null)}}/>}
+  {career.socialLife?.family && dueFamilyPlans(career.socialLife.family,
+    career.datedSeason?.calendar.currentDate ?? career.lastCalendarDate ?? `${career.season}-12-31`).map((plan) =>
+    <FamilyArrival key={plan.id} plan={plan} onArrive={(name) => { const socialLife = career.socialLife!;
+      const family = arriveChild(socialLife.family!, { actionId: `arrival:${plan.id}`, planId: plan.id, date: plan.dueAt, name });
+      setCareer({ ...career, socialLife: { ...socialLife, family } }); }} />)}
+  {screen === 'career' && <LifePanel career={career} onChange={(socialLife, expense = 0) => {
+    const dated = career.datedSeason;
+    const balance = career.balance - expense;
+    const id = `ceremony:${socialLife.relationships?.processedActionIds.at(-1) ?? 'unknown'}`;
+    const monthly = dated?.monthly && expense ? { ...dated.monthly, wallet: dated.monthly.wallet - expense,
+      ledger: [...dated.monthly.ledger, { id, monthId: dated.calendar.currentDate.slice(0,7),
+        kind: 'ceremony', amount: -expense, balanceAfter: dated.monthly.wallet - expense }] } : dated?.monthly;
+    setCareer({ ...career, socialLife, balance, datedSeason: dated && { ...dated, monthly: monthly! } });
+  }} />}
   {screen === "shop" && <CareerShop career={career} onBack={() => setScreen("career")} onChange={setCareer} onToast={setToast} />}<Career career={career} club={club} result={lastResult} event={event} seasonSummary={seasonSummary} seasonConsequences={seasonConsequences} upgradeReady={upgradeReady} calendarRunning={calendarRunning} calendarFast={calendarFast} onToggleCalendarFast={() => setCalendarFast((value) => !value)} onChooseEvent={chooseEvent} onChooseCard={takeCard} onChooseEvolution={chooseEvolution} onSkipCard={() => setToast("Escolha uma das três cartas para preparar a temporada.")} onRedrawCards={()=>{if(!upgradeReady||career.pendingEvolution||!canRedrawCards(career))return;setCareer(redrawCards(career));setToast("Três novas opções. Esta troca fica disponível novamente em duas temporadas.")}} toast={toast} onDismiss={() => setToast(null)} onAvatarChange={(avatar)=>{try{setCareer({...career,player:{...career.player,avatar:parseAvatarIdentity(avatar,career.player.age)}})}catch(error){setToast(error instanceof Error?error.message:"Aparência inválida.")}}} onPlay={playSeason} onShop={() => setScreen("shop")} onRenew={renewContract} onProposal={acceptProposal} onNegotiate={(clubId,priority)=>{const outcome=negotiateOffer(career,clubId,mulberry32(career.seed+career.season*167+clubId.split('').reduce((n,c)=>n+c.charCodeAt(0),0)),priority);setCareer(outcome.state);setToast(outcome.message)}} onStay={()=>setCareer({...career,marketWindow:career.marketAfterLoan,marketAfterLoan:undefined})} onLoan={requestLoan} onCountry={(country)=>{const kind=career.marketWindow?.kind??"transfer";const next=createMarketWindow(career,mulberry32(career.marketWindow?.seed??(career.seed+career.season*311+(kind==="loan"?73:0))),country||undefined,kind);setCareer({...career,marketWindow:next});}} onExit={()=>{if((career.exitRequests??0)>=2)return setToast("Você já usou os dois pedidos de saída.");const p={...career.player,clubIdolatry:{...career.player.clubIdolatry,[career.player.clubId]:Math.max(0,(career.player.clubIdolatry[career.player.clubId]??0)-3)}};const next={...career,player:p,exitRequests:(career.exitRequests??0)+1};setCareer({...next,marketWindow:prepareMarketWindow(next)});setToast("Seu representante abriu conversas. Idolatria −3.")}} activeGame={activeGame} gameAttempt={gameAttempt} onRestartGame={() => setGameAttempt((attempt) => attempt + 1)} onFinishGame={completeMiniGame} /></>;
 }
 

@@ -1,0 +1,98 @@
+import { calendarSeed } from './calendar-budget';
+import type { SocialPerson } from './social-life';
+
+export type RelationshipStage = 'conhecidos'|'ficantes'|'namoro'|'noivado'|'casamento'|'pausa'|'ex';
+export type RelationshipAction = 'encontro'|'ficar'|'namorar'|'noivar'|'casar'|'pausar'|'retomar'|'terminar'|'acordo-exclusivo'|'acordo-aberto';
+export interface Relationship {
+  id: string; npcId: string; stage: RelationshipStage; previousStage?: Exclude<RelationshipStage,'pausa'|'ex'>;
+  since: string; stageSince: string; exclusive: boolean; affinity: number; trust: number;
+  encounterMonths: string[]; history: Array<{ id: string; date: string; action: RelationshipAction|'incidente'|'descoberta'; note: string }>;
+  incidents: Array<{ id: string; otherNpcId: string; createdAt: string; discoveryDate?: string; discovered: boolean }>;
+}
+export interface RelationshipState { version: 1; items: Relationship[]; processedActionIds: string[] }
+export interface RelationshipContext { date: string; playerBorn: string; person: SocialPerson; actionId: string; ceremonyCost?: number; wallet?: number }
+const clamp = (n: number) => Math.min(100, Math.max(0, n));
+const msDay = 86_400_000;
+const day = (date: string) => {
+  const time = Date.parse(`${date}T00:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(time) || new Date(time).toISOString().slice(0,10)!==date) throw new Error('Data civil inválida');
+  return time / msDay;
+};
+export function ageOnDate(born: string, date: string): number {
+  day(born); day(date);
+  const years = Number(date.slice(0,4)) - Number(born.slice(0,4));
+  return years - (date.slice(5) < born.slice(5) ? 1 : 0);
+}
+function monthsBetween(start: string, end: string): number {
+  day(start); day(end);
+  return (Number(end.slice(0,4))-Number(start.slice(0,4)))*12 + Number(end.slice(5,7))-Number(start.slice(5,7))
+    - (Number(end.slice(8))<Number(start.slice(8)) ? 1 : 0);
+}
+function addMonths(date: string, months: number): string {
+  const [year, month, d] = date.split('-').map(Number);
+  const first = new Date(Date.UTC(year,month-1+months,1));
+  const last = new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth()+1,0)).getUTCDate();
+  return `${first.getUTCFullYear()}-${String(first.getUTCMonth()+1).padStart(2,'0')}-${String(Math.min(d,last)).padStart(2,'0')}`;
+}
+export function createRelationshipState(): RelationshipState { return { version: 1, items: [], processedActionIds: [] }; }
+export function relationshipActions(state: RelationshipState, person: SocialPerson, date: string, playerBorn: string): RelationshipAction[] {
+  const item = state.items.find((entry)=>entry.npcId===person.id && entry.stage!=='ex');
+  if (!item) return ageOnDate(playerBorn,date)>=18 && ageOnDate(person.born,date)>=18 ? ['encontro','ficar'] : ['encontro'];
+  if (item.stage==='pausa') return ['retomar','terminar'];
+  const actions: RelationshipAction[] = [...(item.encounterMonths.includes(date.slice(0,7)) ? [] : ['encontro' as const]),
+    'pausar','terminar',item.exclusive?'acordo-aberto':'acordo-exclusivo'];
+  if (ageOnDate(playerBorn,date)<18 || ageOnDate(person.born,date)<18) return actions;
+  if (item.stage==='conhecidos') actions.push('ficar');
+  if (item.stage==='ficantes' && item.affinity>=60 && item.trust>=50 && item.encounterMonths.length>=2) actions.push('namorar');
+  if (item.stage==='namoro' && monthsBetween(item.stageSince,date)>=12 && item.affinity>=75 && item.trust>=65) actions.push('noivar');
+  if (item.stage==='noivado' && monthsBetween(item.stageSince,date)>=3 && item.affinity>=70) actions.push('casar');
+  return actions;
+}
+export function applyRelationshipAction(state: RelationshipState, action: RelationshipAction, context: RelationshipContext): { state: RelationshipState; cost: number } {
+  const { person, date, actionId } = context;
+  if (!actionId || state.processedActionIds.includes(actionId)) throw new Error('Ação já registrada');
+  if (state.items.some((entry)=>entry.npcId===person.id && entry.stage!=='ex' && entry.stageSince>date)) throw new Error('Ação anterior ao vínculo atual');
+  if (!relationshipActions(state,person,date,context.playerBorn).includes(action)) throw new Error('Transição indisponível');
+  if (action==='casar' && state.items.some((item)=>item.npcId!==person.id && item.stage==='casamento' && item.exclusive)) throw new Error('Acordo de casamento exclusivo vigente');
+  const cost = action==='casar' ? Math.max(0,Math.round(context.ceremonyCost??0)) : 0;
+  if (cost>(context.wallet??0)) throw new Error('Saldo insuficiente para a cerimônia');
+  const existing = state.items.find((item)=>item.npcId===person.id && item.stage!=='ex');
+  const base: Relationship = existing ?? { id:`relationship:${person.id}:${date}`,npcId:person.id,stage:'conhecidos',since:date,stageSince:date,
+    exclusive:false,affinity:person.affinity,trust:person.trust,encounterMonths:[],history:[],incidents:[] };
+  let stage = base.stage, previousStage = base.previousStage, exclusive=base.exclusive;
+  if (action==='ficar') stage='ficantes';
+  if (action==='namorar') stage='namoro';
+  if (action==='noivar') stage='noivado';
+  if (action==='casar') stage='casamento';
+  if (action==='pausar') { previousStage=base.stage as Relationship['previousStage']; stage='pausa'; }
+  if (action==='retomar') stage=base.previousStage??'conhecidos';
+  if (action==='terminar') { previousStage=base.stage==='pausa'?base.previousStage:base.stage as Relationship['previousStage'];stage='ex';exclusive=false; }
+  if (action==='acordo-exclusivo') exclusive=true;
+  if (action==='acordo-aberto') exclusive=false;
+  const encounterMonths = action==='encontro' && !base.encounterMonths.includes(date.slice(0,7))
+    ? [...base.encounterMonths,date.slice(0,7)] : base.encounterMonths;
+  const item:Relationship = { ...base,stage,previousStage,exclusive,stageSince:stage!==base.stage?date:base.stageSince,encounterMonths,
+    affinity:clamp(base.affinity+(action==='encontro'?5:0)),trust:clamp(base.trust+(action==='encontro'?3:0)),
+    history:[...base.history,{id:actionId,date,action,note:action==='casar'?`Cerimônia escolhida; custo US$ ${cost}`:action}] };
+  return { cost,state:{version:1,items:existing?state.items.map((entry)=>entry===existing?item:entry):[...state.items,item],
+    processedActionIds:[...state.processedActionIds,actionId]} };
+}
+export function registerAgreementIncident(state: RelationshipState, input:{id:string;partnerId:string;otherNpcId:string;date:string;seed:number;exposure:number;publicIncidents:number;seasonId:string}):RelationshipState {
+  const partner=state.items.find((item)=>item.npcId===input.partnerId && item.stage!=='ex');
+  if (!partner?.exclusive || input.partnerId===input.otherNpcId) throw new Error('Nenhum acordo exclusivo quebrado');
+  if (partner.incidents.some((item)=>item.id===input.id)) return state;
+  const chance=Math.max(.05,Math.min(.55,.05+Math.max(0,Math.min(1,input.exposure))*.20+Math.max(0,Math.min(2,input.publicIncidents))*.10));
+  let discoveryDate:string|undefined;
+  for(let month=1;month<=3;month++) if(calendarSeed(input.seed,input.seasonId,'agreement-discovery',input.id,month)/0x1_0000_0000<chance){discoveryDate=addMonths(input.date,month);break;}
+  return {...state,items:state.items.map((item)=>item!==partner?item:{...item,incidents:[...item.incidents,{id:input.id,otherNpcId:input.otherNpcId,createdAt:input.date,discoveryDate,discovered:false}],
+    history:[...item.history,{id:input.id,date:input.date,action:'incidente',note:'Quebra de acordo registrada, ainda privada'}]})};
+}
+export function resolveScheduledDiscovery(state:RelationshipState,date:string):RelationshipState {
+  day(date);
+  return {...state,items:state.items.map((item)=>{
+    const due=item.incidents.filter((incident)=>!incident.discovered && incident.discoveryDate && incident.discoveryDate<=date);
+    if(!due.length)return item;
+    return {...item,trust:clamp(item.trust-20*due.length),incidents:item.incidents.map((incident)=>due.includes(incident)?{...incident,discovered:true}:incident),
+      history:[...item.history,...due.map((incident)=>({id:`discovery:${incident.id}`,date:incident.discoveryDate!,action:'descoberta' as const,note:'Quebra de acordo conhecida'}))]};
+  })};
+}

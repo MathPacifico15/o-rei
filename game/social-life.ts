@@ -7,7 +7,10 @@ export interface SocialPerson {
   limits: string[]; affinity: number; trust: number; exposure: number;
   history: Array<{ eventId: string; date: string; choice: string; success: boolean }>;
 }
-export interface SocialLife { version: 1; people: SocialPerson[]; resolvedEventIds: string[] }
+export interface SocialLife { version: 1; people: SocialPerson[]; resolvedEventIds: string[];
+  relationships?: import('./relationships').RelationshipState;
+  family?: import('./family-life').FamilyLife;
+}
 const first = ['Lia','Rafa','Camila','Davi','Joana','Caio','Nina','André'];
 const last = ['Costa','Almeida','Rocha','Lima','Moura','Barros'];
 const preferences = ['conversa','futebol','musica'] as const;
@@ -16,13 +19,16 @@ const clamp = (value: number) => Math.max(0, Math.min(100, value));
 export function ensureSocialLife(life: SocialLife | undefined, seed: number, seasonId: string, date: string): SocialLife {
   if (life) return life;
   const draw = (domain: string) => calendarSeed(seed, seasonId, domain, 'social:friend', 0);
-  return { version: 1, resolvedEventIds: [], people: [{
-    id: `npc:${seed}:friend`, givenName: first[draw('name') % first.length], surname: last[draw('surname') % last.length],
-    born: `${Number(date.slice(0,4))-19}-06-15`,
-    avatar: { skin: ['claro','medio','escuro','retinto'][draw('skin') % 4], hair: ['curto','crespo','medio'][draw('hair') % 3], shirt: ['verde','azul','dourado'][draw('shirt') % 3] },
-    occupation: ['estudante de fotografia','profissional de rádio','instrutor de música'][draw('occupation') % 3],
-    preference: preferences[draw('preference') % 3], limits: ['Respeitar sua privacidade'], affinity: 35, trust: 40, exposure: 0, history: [],
-  }] };
+  return { version: 1, resolvedEventIds: [], people: Array.from({ length: 3 }, (_, index) => ({
+    id: index === 0 ? `npc:${seed}:friend` : `npc:${seed}:contact:${index}`,
+    givenName: first[(draw('name') + index * 3) % first.length], surname: last[(draw('surname') + index) % last.length],
+    born: `${Number(date.slice(0,4))-19-index}-06-15`,
+    avatar: { skin: ['claro','medio','escuro','retinto'][(draw('skin') + index) % 4],
+      hair: ['curto','crespo','medio'][(draw('hair') + index) % 3], shirt: ['verde','azul','dourado'][(draw('shirt') + index) % 3] },
+    occupation: ['estudante de fotografia','profissional de rádio','instrutor de música'][(draw('occupation') + index) % 3],
+    preference: preferences[(draw('preference') + index) % 3], limits: ['Respeitar sua privacidade'],
+    affinity: 35, trust: 40, exposure: 0, history: [],
+  })) };
 }
 
 export function socialClue(preference: SocialPerson['preference']): string {

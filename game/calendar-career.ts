@@ -14,6 +14,9 @@ import type { CareerState, CampaignResult, CareerEvent, ContractRole, LeagueTabl
 import { domainSeed } from './vnext';
 import { createMatchMoment, resolveMatchMoment, type MatchMoment, type MatchMomentResult } from './match-moments';
 import { ensureSocialLife, resolveSocialScene, type SocialPerson } from './social-life';
+import { everydayEvents } from './career-events';
+import { applyRelationshipAction, createRelationshipState, resolveScheduledDiscovery, type RelationshipAction } from './relationships';
+import { emptyFamilyLife, familyMonthlyCost, planChild, type FamilyPlan } from './family-life';
 
 export interface DatedCareerEvent { id: string; date: string; kind: 'social'|'dilemma'; event: CareerEvent; shown: boolean }
 
@@ -52,13 +55,9 @@ function createEventPlan(seasonId: string, seed: number, startYear: number, euro
   const count = calendarSeed(seed, seasonId, 'dilemma-count', seasonId, 0) % (worldCupPending ? 2 : 3);
   const dilemmas: DatedCareerEvent[] = Array.from({ length: count }, (_, index) => {
     const id = `dilemma:${seasonId}:${index}`;
+    const source = everydayEvents[calendarSeed(seed, seasonId, 'dilemma-template', id, 0) % everydayEvents.length];
     return { id, date: `${dilemmaYear}-${index ? '10' : '08'}-28`, kind: 'dilemma' as const, shown: false,
-      event: index ? { id, context: 'carreira', title: 'Conversa com a comissão',
-        copy: 'A comissão pergunta como você prefere lidar com a sequência de partidas.',
-        choices: [{ label: 'Priorizar recuperação', form: 3 }, { label: 'Pedir mais minutos', form: 1, fame: 1 }] }
-        : { id, context: 'carreira', title: 'Convite da comunidade',
-          copy: 'Um projeto local pede sua presença durante uma folga entre rodadas.',
-          choices: [{ label: 'Participar do encontro', fame: 1, idolatry: 2 }, { label: 'Enviar uma mensagem e descansar', form: 2 }] } };
+      event: { ...source, id } };
   });
   return [social, ...dilemmas].sort((a,b) => a.date.localeCompare(b.date));
 }
@@ -88,6 +87,10 @@ function bridgeBetweenSeasons(source: CareerState): CareerState {
     const hasBirthday = birthDate >= date && birthDate <= monthEnd(date);
     const actions: MonthlyAction[] = hasBirthday
       ? [{ id: `bridge:birthday:${birthDate}`, date: birthDate, kind: 'birthday', happinessDelta: 1 }] : [];
+    const children = source.socialLife?.family?.children.filter((child) => child.born <= monthEnd(date)) ?? [];
+    monthly = { ...monthly, recurringCosts: children.map((child) => ({
+      id: `family:child:${child.id}:${child.residence}`, amount: familyMonthlyCost({ ...source.socialLife!.family!, children: [child] },
+        source.contract.monthlySalary), active: true })) };
     const closed = closeCalendarMonth(monthly, month, actions, true);
     monthly = closed.state;
     if (hasBirthday) birthdays++;
@@ -391,7 +394,11 @@ export function advanceCareerCalendar(state: CareerState, commandId: string): { 
     ? [{ id: `birthday:${dated.calendar.season.id}`, date: `${birthYear}-${nextDated.birthday}`,
         kind: 'birthday' as const, happinessDelta: 1 }] : [];
   const actions = [...matchActions, ...nextDated.eventActions.filter((action) => action.date.slice(0, 7) === month), ...birthday];
-  const closed = closeCalendarMonth(nextDated.monthly, month, actions, false);
+  const children = state.socialLife?.family?.children.filter((child) => child.born <= monthEnd(target)) ?? [];
+  const recurringCosts = [...nextDated.monthly.recurringCosts.filter((cost) => !cost.id.startsWith('family:child:')),
+    ...children.map((child) => ({ id: `family:child:${child.id}:${child.residence}`,
+      amount: familyMonthlyCost({ ...state.socialLife!.family!, children: [child] }, state.contract.monthlySalary), active: true }))];
+  const closed = closeCalendarMonth({ ...nextDated.monthly, recurringCosts }, month, actions, false);
   const after = stepped.calendar.editions.flatMap((edition) => edition.fixtures).filter((fixture) => fixture.status === 'complete').length;
   const attention = nextDated.attention.worldCupPending && month.endsWith('-06')
     ? setWorldCupCall(nextDated.attention, true) : nextDated.attention;
@@ -400,11 +407,14 @@ export function advanceCareerCalendar(state: CareerState, commandId: string): { 
   const aged = birthday.length && closed.appliedActionIds.includes(birthday[0].id);
   const player = { ...state.player, age: state.player.age + (aged ? 1 : 0),
     happiness: closed.state.happiness, fatigue: closed.state.fatigue, fame: closed.state.fame, followers: closed.state.followers };
-  return { state: { ...state, player, balance: closed.state.wallet, datedSeason: nextDated }, finished, delayMs: closed.suggestedDelayMs };
+  const socialLife = state.socialLife?.relationships ? { ...state.socialLife,
+    relationships: resolveScheduledDiscovery(state.socialLife.relationships, monthEnd(target)) } : state.socialLife;
+  return { state: { ...state, player, socialLife, balance: closed.state.wallet, datedSeason: nextDated }, finished, delayMs: closed.suggestedDelayMs };
 }
 
 export function resolveCalendarCareerEvent(state: CareerState, eventId: string, choiceIndex: number,
-  socialAnswer?: SocialPerson['preference']): CareerState {
+  socialAnswer?: SocialPerson['preference'], relationshipAction?: RelationshipAction,
+  familyKind?: FamilyPlan['kind']): CareerState {
   const dated = state.datedSeason;
   if (!dated || dated.pendingEventId !== eventId) throw new Error('Evento não está pendente');
   const planned = dated.eventPlan.find((item) => item.id === eventId);
@@ -413,13 +423,45 @@ export function resolveCalendarCareerEvent(state: CareerState, eventId: string, 
   const life = planned.kind === 'social' ? ensureSocialLife(state.socialLife, state.seed, dated.calendar.season.id, planned.date) : state.socialLife;
   if (planned.kind === 'social' && !socialAnswer) throw new Error('Conclua a interação social antes de escolher');
   const socialResult = planned.kind === 'social' ? resolveSocialScene(life!, eventId, planned.date, choice.label, socialAnswer!) : undefined;
+  let socialLife = socialResult?.life ?? life;
+  let ceremonyCost = 0;
+  if (socialResult && socialLife?.relationships) {
+    const person = socialLife.people[0];
+    socialLife = { ...socialLife, relationships: { ...socialLife.relationships,
+      items: socialLife.relationships.items.map((item) => item.npcId === person.id && item.stage !== 'ex'
+        ? { ...item, affinity: Math.min(100, item.affinity + (socialResult.success ? 7 : 2)),
+            trust: Math.min(100, item.trust + (socialResult.success ? 3 : 1)) } : item) } };
+  }
+  if (socialResult && relationshipAction) {
+    const person = socialLife!.people[0];
+    if (state.player.age < 18 && !['encontro','pausar','retomar','terminar'].includes(relationshipAction))
+      throw new Error('Romance disponível apenas para adultos');
+    const relationships = applyRelationshipAction(socialLife!.relationships ?? createRelationshipState(), relationshipAction, {
+      date: planned.date, playerBorn: `${Number(planned.date.slice(0,4))-state.player.age}-01-01`,
+      person, actionId: `relationship:${eventId}`, wallet: state.balance, ceremonyCost: 5_000 });
+    ceremonyCost = relationships.cost;
+    socialLife = { ...socialLife!, relationships: relationships.state };
+  }
+  if (socialResult && familyKind) {
+    const person = socialLife!.people[0];
+    if (familyKind === 'gestation' && !socialLife!.relationships?.items.some((item) => item.npcId === person.id
+      && ['namoro','noivado','casamento'].includes(item.stage))) throw new Error('Planejamento em casal requer vínculo ativo');
+    const family = planChild(socialLife!.family ?? emptyFamilyLife(), { actionId: `family:${eventId}`,
+      careerSeed: state.seed, seasonId: dated.calendar.season.id, date: planned.date,
+      kind: familyKind, playerId: state.player.id, playerAge: state.player.age,
+      partnerId: familyKind === 'gestation' ? person.id : undefined,
+      partnerAge: familyKind === 'gestation' ? Number(planned.date.slice(0,4))-Number(person.born.slice(0,4)) : undefined });
+    socialLife = { ...socialLife!, family };
+  }
   const budget = consumeAttention(dated.attention, planned.kind, eventId);
   const player = { ...state.player, form: Math.max(0, Math.min(100, state.player.form + (choice.form ?? 0))),
     fame: Math.max(0, Math.min(100, state.player.fame + (choice.fame ?? 0))),
     clubIdolatry: { ...state.player.clubIdolatry,
       [state.player.clubId]: Math.max(0, Math.min(100, (state.player.clubIdolatry[state.player.clubId] ?? 0) + (choice.idolatry ?? 0))) } };
-  return { ...state, player, socialLife: socialResult?.life ?? life, datedSeason: { ...dated, attention: budget, pendingEventId: undefined,
-    monthly: { ...dated.monthly, fame: player.fame },
+  return { ...state, player, socialLife, balance: state.balance - ceremonyCost, datedSeason: { ...dated, attention: budget, pendingEventId: undefined,
+    monthly: { ...dated.monthly, fame: player.fame, wallet: dated.monthly.wallet - ceremonyCost,
+      ledger: ceremonyCost ? [...dated.monthly.ledger, { id: `ceremony:${eventId}`, monthId: planned.date.slice(0,7),
+        kind: 'ceremony', amount: -ceremonyCost, balanceAfter: dated.monthly.wallet - ceremonyCost }] : dated.monthly.ledger },
     eventActions: [...dated.eventActions, { id: `event:${eventId}`, date: planned.date, kind: 'event',
       happinessDelta: planned.kind === 'social' ? 2 : 0 }],
     eventPlan: dated.eventPlan.map((item) => item.id === eventId ? { ...item, shown: true } : item) } };
