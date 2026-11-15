@@ -12,6 +12,9 @@ export function LifePanel({ career, onChange }: { career: CareerState; onChange:
   const playerBorn = `${Number(date.slice(0,4))-career.player.age}-01-01`;
   const relationships = life.relationships ?? createRelationshipState();
   const family = life.family ?? emptyFamilyLife();
+  const fixedMatchOnBirthday = (born: string) => career.datedSeason?.calendar.editions.some((edition) =>
+    edition.fixtures.some((fixture) => fixture.date === `${date.slice(0,4)}-${born.slice(5)}`
+      && (fixture.homeId === career.player.clubId || fixture.awayId === career.player.clubId))) ?? false;
   const act = (personId: string, action: RelationshipAction) => {
     try {
       const person = life.people.find((entry) => entry.id === personId)!;
@@ -62,8 +65,9 @@ export function LifePanel({ career, onChange }: { career: CareerState; onChange:
       <p>{childAge(child.born, date)} anos · presença {child.presence}/100 · {child.residence === 'shared' ? 'residência compartilhada' : child.residence === 'withPlayer' ? 'reside com o atleta' : 'reside com outro responsável'}</p>
       {date.slice(5,7) === child.born.slice(5,7) && !family.processedActionIds.includes(`birthday:${date.slice(0,4)}:${child.id}`) &&
         <div><p>Aniversário neste mês. Escolha como estar presente:</p>
+          {fixedMatchOnBirthday(child.born) && <p>Há partida marcada no aniversário. A visita nesse dia não está disponível; você pode ligar ou comemorar depois.</p>}
           {([['Fazer uma chamada de vídeo',2],['Comemorar depois do jogo',4],['Visitar pessoalmente',6]] as const).map(([label,delta]) =>
-            <button key={label} type="button" onClick={() => { try { const next = recordChildMemory(family, {
+            <button key={label} type="button" disabled={label === 'Visitar pessoalmente' && fixedMatchOnBirthday(child.born)} onClick={() => { try { const next = recordChildMemory(family, {
               actionId: `birthday:${date.slice(0,4)}:${child.id}`, childId: child.id, date, label, presenceDelta: delta });
               onChange({ ...life, family: next }); setMessage(`${label}: presença +${delta}.`); }
               catch (error) { setMessage(error instanceof Error ? error.message : 'Escolha indisponível'); } }}>{label}</button>)}</div>}
