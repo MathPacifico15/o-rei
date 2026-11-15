@@ -55,6 +55,7 @@ const datedSeasonSchema=z.object({version:z.literal(1),calendar:z.object({season
 });
 const careerSchema=z.object({
  seed:finite,season:finite,balance:finite,history:z.array(seasonSchema),
+ lastCalendarDate:civilDate.optional(),
  datedSeason:datedSeasonSchema.optional(),clubStints:z.array(stintSchema).optional(),attentionHistory:attentionHistorySchema.optional(),
  monthlyLedger:z.array(z.object({id:z.string(),monthId:z.string(),kind:z.string(),amount:finite,balanceAfter:finite})).optional(),
  onboarding:onboardingSchema.optional(),
@@ -125,6 +126,7 @@ export function decodeSave(raw: string): SaveEnvelope {
     const dated = career.datedSeason;
     const birthdayCount = dated.monthly.processedMonths.filter((month:string)=>month.slice(5)===dated.birthday.slice(0,2)).length;
     if (dated.calendar.season.id !== `season:${career.season}` || career.balance !== dated.monthly.wallet
+      || (career.lastCalendarDate && career.lastCalendarDate >= dated.calendar.currentDate)
       || career.player.age !== dated.startingAge + birthdayCount
       || (career.attentionHistory ?? []).some((item:{seasonId:string})=>item.seasonId===dated.calendar.season.id))
       throw new Error('Calendário do save incompatível. O arquivo original foi preservado.');

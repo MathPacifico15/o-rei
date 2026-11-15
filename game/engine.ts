@@ -1172,7 +1172,7 @@ export function simulateSeason(state: CareerState, dated?: DatedSeasonSnapshot):
   const random = mulberry32(state.seed + state.season * 7919);
   let player = { ...state.player, attributes: { ...state.player.attributes }, clubIdolatry: { ...state.player.clubIdolatry }, titles:[...state.player.titles], awards:[...state.player.awards] };
   state = rememberClubMilestones(state);
-  const seasonStartAge = dated ? state.datedSeason?.startingAge ?? Math.max(16,player.age-1) : player.age;
+  const seasonStartAge = dated ? state.datedSeason?.startingAge ?? player.age : player.age;
   const assignments = { ...state.leagueAssignments };
   let activeContract = state.contract;
   /* A oferta é aceita agora, mas a transferência só inicia quando a próxima temporada começa. */
@@ -1312,7 +1312,7 @@ export function simulateSeason(state: CareerState, dated?: DatedSeasonSnapshot):
   const automaticEvolution = state.evolutionRulesVersion===2
     ? applyCareerSeasonEvolution(state,{ ...player, age: seasonStartAge },state.season,state.seed+state.season*193,{games,rating})
     : applyAutomaticSeasonEvolution({ ...player, age: seasonStartAge }, state.mode, state.season, state.seed + state.season * 193);
-  player = { ...automaticEvolution.player, age: seasonStartAge + 1 };
+  player = { ...automaticEvolution.player, age: dated ? state.player.age : seasonStartAge + 1 };
   const evolution = automaticEvolution.evolution;
   // Todas as decisões legitimamente alcançadas entram no calendário.
   const longCampaigns = generatedCampaigns.finals.filter((final) => final.stakes === "campaign");
@@ -1352,7 +1352,7 @@ export function simulateSeason(state: CareerState, dated?: DatedSeasonSnapshot):
   const previousLedger = state.monthlyLedger ?? [];
   const knownLedgerIds = new Set(previousLedger.map((entry) => entry.id));
   const monthlyLedger = dated ? [...previousLedger, ...(state.datedSeason?.monthly.ledger ?? []).filter((entry) => !knownLedgerIds.has(entry.id))] : previousLedger;
-  return {state:{...state,season:state.season+1,player,clubHistory,history:[...state.history,result],financialLedger:[...(state.financialLedger??[]),{season:state.season,label:"Salários e premiações",amount:monthlySalary*12+prize}],monthlyLedger,currentCompetition:competitions.find((entry)=>entry.id===(settledAssignments[player.clubId]??leagueId))?.name??league?.name??state.currentCompetition,balance,contract:nextContract,loan,leagueAssignments:settledAssignments,leagueTables:{...state.leagueTables,...allTables},shop:{ownedPermanent:[...(state.shop?.ownedPermanent??[])],activeSeasonal:(state.shop.activeSeasonal??[]).filter(id=>id==="imprensa"||(state.shop.expires?.[id]??0)>state.season+1),expires:state.shop.expires,freeUses:[]},nationalTeam,originCountry:state.originCountry ?? club.country,highestOvr:state.evolutionRulesVersion===2?Math.max(highestOvr,computeOvr(player)):highestOvr,marketWindow,recentEventIds:[...(state.recentEventIds??[]),...seasonEvents.map((event)=>event.id)].slice(-10),clubDynamics:evolveAllClubDynamics(state,allTables,random),clubStrengthAdjustments,pendingDivisionSettlement,pendingTransfer:undefined,campaignQualifications,competitionWinners,clubHonors,pendingEvolution:undefined,datedSeason:undefined},result};
+  return {state:{...state,season:state.season+1,player,clubHistory,history:[...state.history,result],financialLedger:[...(state.financialLedger??[]),{season:state.season,label:"Salários e premiações",amount:monthlySalary*12+prize}],monthlyLedger,lastCalendarDate:state.datedSeason?.calendar.season.endDate??state.lastCalendarDate,currentCompetition:competitions.find((entry)=>entry.id===(settledAssignments[player.clubId]??leagueId))?.name??league?.name??state.currentCompetition,balance,contract:nextContract,loan,leagueAssignments:settledAssignments,leagueTables:{...state.leagueTables,...allTables},shop:{ownedPermanent:[...(state.shop?.ownedPermanent??[])],activeSeasonal:(state.shop.activeSeasonal??[]).filter(id=>id==="imprensa"||(state.shop.expires?.[id]??0)>state.season+1),expires:state.shop.expires,freeUses:[]},nationalTeam,originCountry:state.originCountry ?? club.country,highestOvr:state.evolutionRulesVersion===2?Math.max(highestOvr,computeOvr(player)):highestOvr,marketWindow,recentEventIds:[...(state.recentEventIds??[]),...seasonEvents.map((event)=>event.id)].slice(-10),clubDynamics:evolveAllClubDynamics(state,allTables,random),clubStrengthAdjustments,pendingDivisionSettlement,pendingTransfer:undefined,campaignQualifications,competitionWinners,clubHonors,pendingEvolution:undefined,datedSeason:undefined},result};
 }
 export function legacy(player: Player) {
   const ovr = computeOvr(player);

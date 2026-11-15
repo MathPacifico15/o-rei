@@ -137,5 +137,46 @@ try {
   duplicateSalary.datedSeason.monthly.salarySegments[1].startsAt = '2026-06-30';
   assert.throws(() => decodeSave(JSON.stringify({ version: 8, career: duplicateSalary })), /Histórico salarial/,
     'overlapping transfer salaries rejected at import');
+  const offerTo = (clubId) => ({ clubId, monthlySalary: 80_000, seasons: 3,
+    role: 'titular', expectedMinutes: 70, idolatryChange: 0, kind: 'transfer' });
+  const euroToBrazil = enterDatedSeason({ ...makeState('liverpool', 9), season: 2027, player: {
+    ...makeState('liverpool', 9).player, age: 24 }, lastCalendarDate: '2026-06-30',
+    pendingTransfer: offerTo('flamengo') });
+  assert.equal(euroToBrazil.datedSeason.calendar.season.startDate, '2027-01-01');
+  assert.equal(euroToBrazil.datedSeason.calendar.currentDate, '2027-01-01');
+  assert.deepEqual(euroToBrazil.monthlyLedger.map((entry) => entry.monthId),
+    ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12']);
+  assert.equal(euroToBrazil.balance, 240_000, 'six gap months paid by origin contract');
+  assert.equal(euroToBrazil.player.clubId, 'flamengo');
+  assert.equal(decodeSave(JSON.stringify({ version: 8, career: euroToBrazil })).career.balance, 240_000);
+  let brazilToEuro = enterDatedSeason({ ...makeState('flamengo', 9), season: 2027,
+    player: { ...makeState('flamengo', 9).player, age: 24 }, lastCalendarDate: '2026-12-31',
+    pendingTransfer: offerTo('liverpool') });
+  assert.equal(brazilToEuro.datedSeason.calendar.season.startDate, '2026-07-01');
+  assert.equal(brazilToEuro.datedSeason.calendar.currentDate, '2027-01-01', 'no rewind to July');
+  assert.equal(brazilToEuro.datedSeason.clubStints[0].start, '2027-01-01');
+  assert.ok(brazilToEuro.datedSeason.calendar.editions.some((edition) =>
+    edition.fixtures.some((fixture) => fixture.date < '2027-01-01' && fixture.status === 'complete')),
+  'pre-arrival fixtures resolved without the player');
+  assert.equal(decodeSave(JSON.stringify({ version: 8, career: brazilToEuro })).career.datedSeason.calendar.currentDate, '2027-01-01');
+  let shortDone = false, shortSteps = 0;
+  while (!shortDone && shortSteps++ < 15) {
+    const step = advanceCareerCalendar(brazilToEuro, `short:${shortSteps}`);
+    brazilToEuro = step.state;
+    if (step.pendingFixture) brazilToEuro = resolveCareerCalendarFinal(brazilToEuro, step.pendingFixture.id, false);
+    if (step.pendingEvent) brazilToEuro = resolveCalendarCareerEvent(brazilToEuro, step.pendingEvent.id, 0);
+    shortDone = step.finished;
+  }
+  assert.ok(shortDone);
+  assert.equal(brazilToEuro.datedSeason.monthly.processedMonths.length, 6);
+  assert.equal(brazilToEuro.player.age, 24, 'no birthday in January–June');
+  const shortSnapshot = { tables: calendarLeagueTables(brazilToEuro.datedSeason),
+    campaigns: calendarCampaigns(brazilToEuro.datedSeason, brazilToEuro.player.clubId),
+    balance: brazilToEuro.datedSeason.monthly.wallet,
+    salaryPaid: brazilToEuro.datedSeason.monthly.ledger.filter((entry) => entry.kind === 'salary')
+      .reduce((sum, entry) => sum + entry.amount, 0),
+    ...calendarPlayerPerformance(brazilToEuro.datedSeason, brazilToEuro) };
+  assert.equal(simulateSeason(brazilToEuro, shortSnapshot).state.player.age, 24,
+    'partial European season does not add a fictional birthday');
   console.log('Calendar career integration passed:', { first, second, european, championSeed, transfer: 'Flamengo → Boca in July' });
 } finally { await vite.close(); }

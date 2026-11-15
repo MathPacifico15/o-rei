@@ -337,6 +337,8 @@ export interface CareerState {
   clubStints?: import('./calendar-fixtures').ClubStint[];
   attentionHistory?: import('./calendar-budget').AttentionBudget[];
   monthlyLedger?: import('./calendar-budget').MonthlyState['ledger'];
+  /** Último dia civil fechado; impede retorno ou salto de meses ao mudar de calendário. */
+  lastCalendarDate?: string;
   /** Somente carreiras criadas após a v2 têm este fluxo; ausente significa atleta profissional legado. */
   onboarding?: {
     version: 1;

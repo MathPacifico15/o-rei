@@ -58,9 +58,46 @@ function createEventPlan(seasonId: string, seed: number, startYear: number, euro
 }
 
 /** Transferências já aceitas entram no primeiro dia da nova edição, sem reiniciar o orçamento. */
+function bridgeBetweenSeasons(source: CareerState): CareerState {
+  if (!source.lastCalendarDate) return source;
+  const nextClubId = source.pendingTransfer?.clubId
+    ?? (source.loan && source.season >= source.loan.returnSeason ? source.loan.parentClubId : source.player.clubId);
+  const league = competitions.find((item) => item.id === leagueIdFor(source, nextClubId));
+  if (!league) throw new Error('Liga de destino fora do catálogo');
+  const nextSeason = createSeason(`season:${source.season}`, league.season,
+    league.season === 'european' ? source.season - 1 : source.season);
+  let date = nextDay(source.lastCalendarDate);
+  if (date >= nextSeason.startDate) return source;
+  if (!date.endsWith('-01')) throw new Error('Intervalo entre temporadas deve começar no primeiro dia do mês');
+  const birthday = `${String((source.seed % 12) + 1).padStart(2, '0')}-${String((source.seed % 28) + 1).padStart(2, '0')}`;
+  let monthly: MonthlyState = { wallet: source.balance, happiness: source.player.happiness ?? 65,
+    fatigue: source.player.fatigue ?? 0, fame: source.player.fame,
+    followers: source.player.followers ?? Math.round(500 + 200 * source.player.fame ** 2),
+    monthlySalary: source.contract.monthlySalary, recurringCosts: [], effects: [],
+    processedMonths: [], processedActionIds: [], ledger: [] };
+  let birthdays = 0;
+  while (date < nextSeason.startDate) {
+    const month = date.slice(0, 7);
+    const birthDate = `${month.slice(0, 4)}-${birthday}`;
+    const hasBirthday = birthDate >= date && birthDate <= monthEnd(date);
+    const actions: MonthlyAction[] = hasBirthday
+      ? [{ id: `bridge:birthday:${birthDate}`, date: birthDate, kind: 'birthday', happinessDelta: 1 }] : [];
+    const closed = closeCalendarMonth(monthly, month, actions, true);
+    monthly = closed.state;
+    if (hasBirthday) birthdays++;
+    date = nextDay(monthEnd(date));
+  }
+  const known = new Set((source.monthlyLedger ?? []).map((entry) => entry.id));
+  const lastBridgeDate = new Date(Date.parse(`${nextSeason.startDate}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  return { ...source, balance: monthly.wallet, lastCalendarDate: lastBridgeDate,
+    player: { ...source.player, age: source.player.age + birthdays, happiness: monthly.happiness,
+      fatigue: monthly.fatigue, fame: monthly.fame, followers: monthly.followers },
+    monthlyLedger: [...(source.monthlyLedger ?? []), ...monthly.ledger.filter((entry) => !known.has(entry.id))] };
+}
+
 export function enterDatedSeason(source: CareerState): CareerState {
   if (source.datedSeason) return source;
-  let state = source;
+  let state = bridgeBetweenSeasons(source);
   if (state.loan && state.season >= state.loan.returnSeason) {
     const contract = state.loan.parentContract ?? state.contract;
     state = { ...state, player: { ...state.player, clubId: state.loan.parentClubId, salary: contract.monthlySalary },
@@ -80,13 +117,24 @@ export function enterDatedSeason(source: CareerState): CareerState {
         role: offer.role, expectedMinutes: offer.expectedMinutes },
       loan, pendingTransfer: undefined };
   }
-  const dated = startCareerCalendar(state);
+  let dated = startCareerCalendar(state);
+  const joinDate = state.lastCalendarDate && state.lastCalendarDate >= dated.calendar.season.startDate
+    ? nextDay(state.lastCalendarDate) : dated.calendar.season.startDate;
+  if (joinDate > dated.calendar.season.endDate) throw new Error('Calendário de destino terminou antes da chegada do atleta');
+  if (joinDate > dated.calendar.season.startDate) {
+    const past = advanceCalendarToDate(dated.calendar, state.lastCalendarDate!, strengthMap(state));
+    dated = { ...dated,
+      calendar: { ...past.calendar, currentDate: joinDate },
+      clubStints: dated.clubStints.map((stint) => ({ ...stint, start: joinDate })),
+      eventPlan: dated.eventPlan.filter((event) => event.date >= joinDate),
+    };
+  }
   const previousStints = state.clubStints ?? [];
   const last = previousStints.at(-1);
   const clubStints = last?.clubId === state.player.clubId && !last.end
     ? previousStints
     : [...previousStints.map((stint, index) => index === previousStints.length - 1 && !stint.end
-      ? { ...stint, end: dated.calendar.season.startDate } : stint), ...dated.clubStints];
+      ? { ...stint, end: joinDate } : stint), ...dated.clubStints];
   return { ...state, datedSeason: { ...dated, clubStints }, clubStints };
 }
 
