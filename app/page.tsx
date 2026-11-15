@@ -531,7 +531,7 @@ export default function Home() {
       setScreen("celebration");
     }
   }
-  function chooseEvent(index: number, socialAnswer?: import('@/game/social-life').SocialPerson['preference'],
+  function chooseEvent(index: number, socialAnswer?: import('@/game/social-life').SocialPerson['preference'] | 'solo',
     relationshipAction?: import('@/game/relationships').RelationshipAction,
     familyKind?: import('@/game/family-life').FamilyPlan['kind']) {
     if (!career || !event) return;

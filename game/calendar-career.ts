@@ -413,7 +413,7 @@ export function advanceCareerCalendar(state: CareerState, commandId: string): { 
 }
 
 export function resolveCalendarCareerEvent(state: CareerState, eventId: string, choiceIndex: number,
-  socialAnswer?: SocialPerson['preference'], relationshipAction?: RelationshipAction,
+  socialAnswer?: SocialPerson['preference'] | 'solo', relationshipAction?: RelationshipAction,
   familyKind?: FamilyPlan['kind']): CareerState {
   const dated = state.datedSeason;
   if (!dated || dated.pendingEventId !== eventId) throw new Error('Evento não está pendente');
@@ -422,10 +422,11 @@ export function resolveCalendarCareerEvent(state: CareerState, eventId: string, 
   if (!planned || !choice) throw new Error('Escolha inválida');
   const life = planned.kind === 'social' ? ensureSocialLife(state.socialLife, state.seed, dated.calendar.season.id, planned.date) : state.socialLife;
   if (planned.kind === 'social' && !socialAnswer) throw new Error('Conclua a interação social antes de escolher');
+  if (socialAnswer === 'solo' && (relationshipAction || familyKind)) throw new Error('Vida reservada não registra encontro');
   const socialResult = planned.kind === 'social' ? resolveSocialScene(life!, eventId, planned.date, choice.label, socialAnswer!) : undefined;
   let socialLife = socialResult?.life ?? life;
   let ceremonyCost = 0;
-  if (socialResult && socialLife?.relationships) {
+  if (socialResult && socialAnswer !== 'solo' && socialLife?.relationships) {
     const person = socialLife.people[0];
     socialLife = { ...socialLife, relationships: { ...socialLife.relationships,
       items: socialLife.relationships.items.map((item) => item.npcId === person.id && item.stage !== 'ex'

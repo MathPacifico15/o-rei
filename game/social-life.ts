@@ -37,13 +37,13 @@ export function socialClue(preference: SocialPerson['preference']): string {
 }
 
 export function resolveSocialScene(life: SocialLife, eventId: string, date: string, choice: string,
-  answer: SocialPerson['preference']): { life: SocialLife; success: boolean } {
+  answer: SocialPerson['preference'] | 'solo'): { life: SocialLife; success: boolean } {
   if (!eventId || life.resolvedEventIds.includes(eventId)) throw new Error('Cena social já concluída');
   const person = life.people[0];
   if (!person) throw new Error('Pessoa da cena ausente');
-  const success = answer === person.preference;
+  const success = answer === 'solo' || answer === person.preference;
   return { success, life: { ...life, resolvedEventIds: [...life.resolvedEventIds, eventId],
-    people: life.people.map((item) => item.id === person.id ? { ...item,
+    people: life.people.map((item) => item.id === person.id && answer !== 'solo' ? { ...item,
       affinity: clamp(item.affinity + (success ? 7 : 2)), trust: clamp(item.trust + (success ? 3 : 1)),
       history: [...item.history, { eventId, date, choice, success }] } : item) } };
 }

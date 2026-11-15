@@ -17,5 +17,8 @@ try {
   const next = resolveSocialScene(followingYear, 'social:season:2027', '2027-04-30', 'Conversar com a família', 'musica');
   assert.equal(next.life.people[0].history.length, 2);
   assert.equal(next.life.people[0].trust >= person.trust, true);
+  const solo = resolveSocialScene(next.life, 'social:season:2028', '2028-04-30', 'Ficar em casa', 'solo');
+  assert.equal(solo.life.people[0].history.length, 2, 'vida reservada não inventa encontro');
+  assert.equal(solo.life.resolvedEventIds.length, 3);
   console.log('Social life: recurring person, reload and duplicate prevention passed.');
 } finally { await vite.close(); }
