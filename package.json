@@ -15,7 +15,8 @@
     "dev:local": "vite --config vite.local.config.ts --port 4183",
     "build:local": "vite build --config vite.local.config.ts",
     "typecheck": "tsc --noEmit --incremental false",
-    "test": "node scripts/verify-career-v8.mjs && node scripts/verify-competition-rules.mjs && node scripts/verify-minigame-system.mjs && node scripts/measure-ovr.mjs && node scripts/verify-vnext-foundation.mjs && node scripts/verify-special3d.mjs && node scripts/verify-onboarding.mjs && node scripts/verify-avatar.mjs"
+    "test": "node scripts/verify-career-v8.mjs && node scripts/verify-competition-rules.mjs && node scripts/verify-minigame-system.mjs && node scripts/measure-ovr.mjs && node scripts/verify-vnext-foundation.mjs && node scripts/verify-special3d.mjs && node scripts/verify-onboarding.mjs && node scripts/verify-avatar.mjs && npm run test:calendar",
+    "test:calendar": "node scripts/verify-calendar-fixtures.mjs && node scripts/verify-calendar-budget.mjs && node scripts/verify-calendar-career.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",

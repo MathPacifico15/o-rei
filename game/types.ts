@@ -44,6 +44,9 @@ export interface Competition {
 
 export interface Player {
   id: string;
+  happiness?: number;
+  fatigue?: number;
+  followers?: number;
   name: string;
   avatar?: import('./avatar').AvatarIdentity;
   nationality: string;
@@ -282,6 +285,7 @@ export interface SeasonCampaign {
 }
 export interface CampaignResult extends SeasonCampaign {
   consequence?: string;
+  clubId?: string;
 }
 
 export interface SeasonResult {
@@ -327,6 +331,12 @@ export interface SeasonResult {
 }
 
 export interface CareerState {
+  /** Agenda datada da temporada em andamento. Ausente em saves antigos. */
+  datedSeason?: import('./calendar-career').DatedSeasonState;
+  /** Segmentos de clube preservados nas viradas e transferências. */
+  clubStints?: import('./calendar-fixtures').ClubStint[];
+  attentionHistory?: import('./calendar-budget').AttentionBudget[];
+  monthlyLedger?: import('./calendar-budget').MonthlyState['ledger'];
   /** Somente carreiras criadas após a v2 têm este fluxo; ausente significa atleta profissional legado. */
   onboarding?: {
     version: 1;
