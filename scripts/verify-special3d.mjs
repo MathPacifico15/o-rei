@@ -4,13 +4,53 @@ const server = await createServer({ configFile: false, appType: 'custom', optimi
 try {
   const scene = await server.ssrLoadModule('/game/special3d.ts');
   const context = { version: 1, momentId: 'test:moment', fixtureId: 'test:fixture', date: '2026-12-31', seed: 123, minute: 87, homeGoals: 1, awayGoals: 1, finishing: 75, speed: 75, power: 75, playerId: 'player:1', avatar: { skin: '#ad7458', hair: '#201e1c', shirt: '#168450', shorts: '#14252f', socks: '#e9e5de', number: 9, name: 'Teste' } };
-  const tick = (value) => { let state = value; for (let i = 0; i < 1000 && (state.phase === 'flightPass' || state.phase === 'flightShot' || state.phase === 'replay'); i++) state = scene.stepSpecial(state, 1 / 120); return state; };
+  const tick = (value) => { let state = value; for (let i = 0; i < 1000 && ['flightPass', 'flightReturn', 'flightCross', 'flightHeader', 'flightShot', 'replay'].includes(state.phase); i++) state = scene.stepSpecial(state, 1 / 120); return state; };
   const start = { ...scene.newCheckpoint(context), phase: 'pass' };
   assert.deepEqual(scene.newCheckpoint(context), scene.newCheckpoint(context));
   assert.notEqual(scene.seedValue(context.seed, 1), scene.seedValue(context.seed, 2));
   assert.equal(scene.sceneSeed(123, 'season:2026', 'moment:a'), scene.sceneSeed(123, 'season:2026', 'moment:a'));
   assert.notEqual(scene.sceneSeed(123, 'season:2026', 'moment:a'), scene.sceneSeed(123, 'season:2026', 'moment:b'));
   assert.ok(scene.sceneModifiers(context).targetRadius >= 1);
+  const directContext = { ...context, momentId: 'test:blocked-shot', sceneTemplateId: 'shot-block' };
+  const directStart = scene.newCheckpoint(directContext);
+  assert.equal(scene.sceneDirector(directContext).startPhase, 'shot');
+  assert.equal(directStart.ball.z, -18);
+  assert.equal(scene.parseCheckpoint(JSON.stringify(directStart), directContext).ball.z, -18);
+  assert.throws(() => scene.parseCheckpoint(JSON.stringify(directStart), { ...directContext, sceneTemplateId: 'pass-shot' }), /incompatível/);
+  const directOutcomes = new Set();
+  for (const x of [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5]) {
+    const directEnd = tick(scene.beginGesture({ ...directStart, phase: 'shot' }, { x, force: .9, curve: 0 }));
+    directOutcomes.add(directEnd.result?.outcome ?? directEnd.actions.at(-1));
+    assert.ok(directEnd.actions.every(action => action !== 'received'), 'direct shot has no fictitious pass');
+    if (directEnd.phase === 'shot') assert.equal(directEnd.ball.z, -18, 'retry restores the same shot position');
+  }
+  assert.ok(directOutcomes.has('blocked'), `direct shot must allow a block: ${[...directOutcomes]}`);
+  assert.ok(directOutcomes.has('goal'), `direct shot must allow a goal: ${[...directOutcomes]}`);
+  const oneTwoContext = { ...context, momentId: 'test:one-two', sceneTemplateId: 'triangulation' };
+  const oneTwoStart = scene.newCheckpoint(oneTwoContext);
+  assert.equal(scene.sceneDirector(oneTwoContext).startPhase, 'pass');
+  assert.equal(oneTwoStart.ball.z, -18);
+  const oneTwoShot = tick(scene.beginGesture({ ...oneTwoStart, phase: 'pass' }, { x: 0, force: .8, curve: 0 }));
+  assert.equal(oneTwoShot.phase, 'shot', `one-two must come back to the athlete: ${oneTwoShot.phase} ${oneTwoShot.actions}`);
+  assert.deepEqual(oneTwoShot.actions, ['received', 'returned']);
+  assert.equal(oneTwoShot.ball.z, -18);
+  assert.equal(scene.parseCheckpoint(JSON.stringify(oneTwoShot), oneTwoContext).phase, 'shot');
+  const headerContext = { ...context, momentId: 'test:header', sceneTemplateId: 'cross-header', heading: 80 };
+  const incomingCross = scene.startScene(scene.newCheckpoint(headerContext));
+  assert.equal(incomingCross.phase, 'flightCross');
+  const header = tick(incomingCross);
+  assert.equal(header.phase, 'header', 'cross arrives before the player can act');
+  assert.deepEqual(header.actions, ['received']);
+  assert.equal(header.attemptsUsed, 0);
+  const headerOutcomes = new Set();
+  for (const force of [.25, .4, .55, .7, .85]) for (const x of [-4, -3, -2, 0, 2, 3, 4]) {
+    const end = tick(scene.beginGesture(header, { x, force, curve: 0 }));
+    headerOutcomes.add(end.result?.outcome ?? end.actions.at(-2));
+    assert.equal(end.result?.scoreDelta.home ?? 0, end.result?.outcome === 'goal' ? 1 : 0);
+  }
+  assert.ok(headerOutcomes.has('goal'), `heading must allow a real goal: ${[...headerOutcomes]}`);
+  assert.ok(headerOutcomes.has('wide'), `heading must allow a miss: ${[...headerOutcomes]}`);
+  assert.ok(scene.sceneModifiers({ ...headerContext, heading: 90 }).targetRadius > scene.sceneModifiers({ ...headerContext, heading: 20 }).targetRadius);
   assert.equal(scene.beginGesture(start, { x: 0, force: .8, curve: 0 }).phase, 'flightPass');
   const passed = tick(scene.beginGesture(start, { x: 0, force: .8, curve: 0 }));
   assert.equal(passed.phase, 'shot', `pass outcome: ${passed.actions.join(',')}`);

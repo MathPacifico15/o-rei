@@ -137,6 +137,79 @@ export function scheduleExternalFixtures(edition: CompetitionEdition, entries: E
   return { ...edition, fixtures: [...edition.fixtures, ...fixtures], status: fixtures.length ? "active" : edition.status };
 }
 
+function worldGroups(edition: CompetitionEdition): string[][] {
+  const count = edition.competitionId === 'wc' ? 12 : 8;
+  return Array.from({ length: count }, (_, group) => Array.from({ length: 4 }, (_, pot) => edition.participants[group + pot * count]));
+}
+
+/** The first three matchdays are known when the qualified field is frozen. Knockout entrants are not. */
+export function scheduleWorldGroupStage(edition: CompetitionEdition): CompetitionEdition {
+  if (edition.format !== 'external' || !['wc', 'cwc'].includes(edition.competitionId) || edition.fixtures.length)
+    throw new Error('Edição mundial indisponível');
+  const fixtures: ExternalFixtureInput[] = worldGroups(edition).flatMap((group, groupIndex) => [
+    [[0, 3], [1, 2]], [[0, 2], [3, 1]], [[0, 1], [2, 3]],
+  ].flatMap((pairings, round) => pairings.map(([home, away], index) => ({
+    id: `${edition.id}:group:${groupIndex}:round:${round}:match:${index}`,
+    date: addDays(edition.start, round * 4), homeId: group[home], awayId: group[away],
+    phase: `Grupo ${String.fromCharCode(65 + groupIndex)} · jogo ${round + 1}`,
+  }))));
+  return scheduleExternalFixtures(edition, fixtures);
+}
+
+function worldGroupRanking(edition: CompetitionEdition, group: string[]) {
+  const rows = group.map((id) => ({ id, points: 0, difference: 0, goals: 0, wins: 0,
+    tie: domainSeed(edition.seed, edition.seasonId, 'world-group-tie', `${edition.id}:${id}`, 0) }));
+  for (const fixture of edition.fixtures.filter((item) => item.id.includes(':group:') && group.includes(item.homeId))) {
+    if (!fixture.score) throw new Error('Grupo ainda não concluído');
+    const home = rows.find((row) => row.id === fixture.homeId)!;
+    const away = rows.find((row) => row.id === fixture.awayId)!;
+    home.goals += fixture.score.home; away.goals += fixture.score.away;
+    home.difference += fixture.score.home - fixture.score.away;
+    away.difference += fixture.score.away - fixture.score.home;
+    if (fixture.score.home === fixture.score.away) { home.points++; away.points++; }
+    else if (fixture.score.home > fixture.score.away) { home.points += 3; home.wins++; }
+    else { away.points += 3; away.wins++; }
+  }
+  return rows.sort((a, b) => b.points - a.points || b.difference - a.difference || b.goals - a.goals
+    || b.wins - a.wins || b.tie - a.tie || a.id.localeCompare(b.id));
+}
+
+function scheduleWorldRound(edition: CompetitionEdition, entrants: string[], round: number): CompetitionEdition {
+  if (entrants.length === 1) return { ...edition, winnerId: entrants[0], status: 'complete', currentRound: round };
+  if (entrants.length < 2 || entrants.length % 2) throw new Error('Chave mundial inválida');
+  const date = addDays(edition.start, 12 + round * 4);
+  if (date > edition.end) throw new Error('Final fora da edição mundial');
+  const phase = entrants.length === 2 ? 'final' : entrants.length === 4 ? 'semifinal' : `round-of-${entrants.length}`;
+  const fixtures: Fixture[] = Array.from({ length: entrants.length / 2 }, (_, index) => ({
+    id: `${edition.id}:round:${round}:match:${index}`, editionId: edition.id, date,
+    homeId: entrants[index], awayId: entrants[entrants.length - index - 1],
+    phase, status: 'scheduled', decisive: true,
+  }));
+  return { ...edition, fixtures: [...edition.fixtures, ...fixtures], currentRound: round, status: 'active' };
+}
+
+function progressWorldEdition(edition: CompetitionEdition): CompetitionEdition {
+  if (!['wc', 'cwc'].includes(edition.competitionId) || edition.format !== 'external') return edition;
+  if (!edition.currentRound) {
+    const groupFixtures = edition.fixtures.filter((fixture) => fixture.id.includes(':group:'));
+    if (!groupFixtures.length || groupFixtures.some((fixture) => fixture.status !== 'complete')) return edition;
+    const ranked = worldGroups(edition).map((group) => worldGroupRanking(edition, group));
+    const qualified = ranked.flatMap((group) => group.slice(0, 2).map((row) => row.id));
+    if (edition.competitionId === 'wc') {
+      const thirds = ranked.map((group) => group[2]).sort((a, b) => b.points - a.points || b.difference - a.difference
+        || b.goals - a.goals || b.wins - a.wins || b.tie - a.tie || a.id.localeCompare(b.id));
+      qualified.push(...thirds.slice(0, 8).map((row) => row.id));
+    }
+    const eliminated = { ...edition.eliminated };
+    for (const id of edition.participants.filter((item) => !qualified.includes(item)))
+      eliminated[id] = { date: groupFixtures.at(-1)!.date, fixtureId: groupFixtures.at(-1)!.id };
+    return scheduleWorldRound({ ...edition, eliminated }, qualified, 1);
+  }
+  const roundFixtures = edition.fixtures.filter((fixture) => fixture.id.startsWith(`${edition.id}:round:${edition.currentRound}:`));
+  if (roundFixtures.some((fixture) => fixture.status !== 'complete')) return edition;
+  return scheduleWorldRound(edition, roundFixtures.map((fixture) => winningId(fixture, fixture.score!)!), edition.currentRound + 1);
+}
+
 function winningId(fixture: Fixture, score: FixtureScore): string | undefined {
   let home = score.aggregate?.home ?? score.home, away = score.aggregate?.away ?? score.away;
   if (home === away && score.extraTime) { home += score.extraTime.home; away += score.extraTime.away; }
@@ -201,7 +274,7 @@ export function resolveFixture(edition: CompetitionEdition, fixtureId: string, s
     return { ...next, standings, status: fixtures.every((item) => item.status === "complete") ? "complete" : "active",
       ...(fixtures.every((item) => item.status === "complete") ? { winnerId: standings[0]?.clubId } : {}) };
   }
-  if (edition.format === "external") return next;
+  if (edition.format === "external") return progressWorldEdition(next);
   const roundFixtures = fixtures.filter((item) => item.id.startsWith(`${edition.id}:round:${edition.currentRound}:`));
   if (roundFixtures.some((item) => item.status !== "complete")) return next;
   const winners = roundFixtures.map((item) => winningId(item, item.score!)!);

@@ -2,7 +2,7 @@
 
 ## Limite deste checkpoint
 
-O jogo publicado nesta branch continua usando a carreira anual v8 em `app/page.tsx`. Os módulos `game/vnext.ts` e `game/persistence.ts` criam um estado v9 **paralelo e validado**. Ainda não há calendário mensal, vida social, 3D ou nova interface conectados ao v9. Uma prova técnica WebGL2 de treino está isolada da carreira e descrita em `docs/special3d-proof.md`; ela não satisfaz o aceite do módulo especial. A etapa seguinte deverá ligar comandos específicos ao fluxo principal, uma família de funcionalidades por vez. O guia Railway inspira hierarquia e navegação, sem fornecer regras nem motor final.
+A interface principal ainda persiste a carreira no envelope v8. O calendário datado, as partidas, a vida social, a família e a estreia foram integrados à carreira existente, com dados adicionais no mesmo save. `game/vnext.ts` mantém o estado v9 **paralelo e validado**, mas seus comandos ainda não são a fonte de verdade da interface. A prova técnica WebGL2 está descrita em `docs/special3d-proof.md`; sua presença no jogo não equivale ao aceite visual ou funcional das quatro famílias de cenas. O guia Railway inspira hierarquia e navegação, sem fornecer regras nem motor final.
 
 ## Fonte de verdade
 
@@ -31,12 +31,12 @@ Os comandos são funções puras e não tocam no navegador. `dispatchVNext` exec
 
 ## Migração e recuperação
 
-`readSave/decodeSave/writeSave` continuam aceitando v6/v7/v8 sob `o-rei-career`. `readVNext` lê o envelope v9 em `o-rei-career:vnext`, tenta o backup v9 se necessário e, na primeira leitura, gera uma visão v9 a partir do v8 válido. `writeVNext` só escreve depois da validação; o save original continua disponível para exportação/recuperação. Um v9 incompatível não é substituído automaticamente. `exportSaveDiagnostic` entrega as cópias brutas ao usuário para análise local. A hipótese de IndexedDB será avaliada apenas se tamanho, quota ou checkpoints de assets mostrarem necessidade; dados 3D estáticos devem ficar nos arquivos do produto, não no save.
+`readSave/decodeSave/writeSave` continuam aceitando v6/v7/v8 sob `o-rei-career`. `readVNext` lê o envelope v9 em `o-rei-career:vnext`, tenta o backup v9 se necessário e, na primeira leitura, gera uma visão v9 a partir do v8 válido. `writeVNext` só escreve depois da validação; o save original continua disponível para exportação/recuperação. Um v9 incompatível não é substituído automaticamente. `exportSaveDiagnostic` entrega as cópias brutas ao usuário para análise local. Um teste de carreira no navegador expôs limite de quota quando save principal e backup cresciam juntos; o backup v8 grande agora é comprimido, mantendo a leitura de backups antigos em texto. Dados 3D estáticos ficam nos arquivos do produto, não no save.
 
 ## Próxima integração segura
 
-1. Criar fixtures e edições com IDs estáveis a partir dos regulamentos atuais, sem mudar 48 seleções/32 clubes e sem alterar o sorteio da carreira v8 antiga.
-2. Conectar `COMPLETE_MOMENT` primeiro a uma decisão esportiva controlada, usando um dos minijogos atuais. Salvar antes de apresentar animação e conferir o mesmo resultado após recarga.
-3. Só então ativar a visão mensal na interface principal. Migrar as demais chamadas de UI para comandos por fatias, mantendo importação/exportação e sync explicitamente testados.
+1. Unificar o calendário datado e os comandos v9 como uma única fonte de verdade, começando pelo avanço, fechamento mensal e resolução de partida. Não alterar os regulamentos atuais da Copa de 48 ou Super Mundial de 32.
+2. Migrar os eventos sociais, mercado, loja e aposentadoria por fatias, mantendo o envelope v8 legível e o histórico já registrado intacto.
+3. Conferir importação, exportação, backup e sincronização após cada fatia. O teste de importação/exportação local passou; a sincronização remota ainda requer validação própria.
 
-Cada fatia deve atualizar `docs/vnext-traceability.md`, rodar typecheck/test/build, percorrer uma carreira no navegador quando o ambiente permitir e parar com um relatório de estado. Nenhum commit, branch nova ou push foi solicitado para este checkpoint.
+Cada fatia deve atualizar `docs/vnext-traceability.md`, rodar typecheck/test/build e percorrer uma carreira no navegador quando o ambiente permitir. O compromisso aqui é registrar o estado real, sem chamar a arquitetura paralela de fluxo v9 concluído.

@@ -6,11 +6,14 @@ import { shopProducts } from './economy';
 export const VNEXT_VERSION = 9 as const;
 const id = z.string().min(1);
 const money = z.number().finite().nonnegative();
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
+  const timestamp = Date.parse(`${value}T00:00:00Z`);
+  return Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === value;
+}, 'Data civil inválida');
 const pendingResult = z.object({ version: z.literal(1), won: z.boolean(), goalsFor: z.number().int().min(0), goalsAgainst: z.number().int().min(0) });
 const event = z.object({ id, templateId: id, date, seed: z.number().int(), status: z.enum(['pending', 'resolved']), choices: z.array(z.object({ id, walletDelta: z.number().finite().optional() })).min(1), result: z.object({ version: z.literal(1), choiceId: id }).optional() });
 const fixture = z.object({ id, editionId: id, homeId: id, awayId: id, date, homeGoals: z.number().int().min(0), awayGoals: z.number().int().min(0), status: z.enum(['scheduled', 'active', 'complete']) });
-const moment = z.object({ id, fixtureId: id.optional(), date, seed: z.number().int(), status: z.enum(['pending', 'resolved']), scoreSnapshot: z.object({ home: z.number().int().min(0), away: z.number().int().min(0) }).optional(), reward: money.optional(), result: pendingResult.optional(), legacyUnknown: z.boolean().optional() });
+const moment = z.object({ id, fixtureId: id.optional(), clubId: id.optional(), date, seed: z.number().int(), status: z.enum(['pending', 'resolved']), scoreSnapshot: z.object({ home: z.number().int().min(0), away: z.number().int().min(0) }).optional(), reward: money.optional(), result: pendingResult.optional(), legacyUnknown: z.boolean().optional() });
 const walletEntry = z.object({ id, date, kind: id, amount: z.number().finite(), balanceAfter: money, sourceId: id });
 const legacyCareerSchema = z.custom<CareerState>((value) => !!value && typeof value === 'object');
 const playerSchema = z.custom<Player>((value) => {
@@ -58,24 +61,40 @@ export function domainSeed(careerSeed: number, seasonId: string, domain: string,
   return hash(`${careerSeed}|${seasonId}|${domain}|${entityId}|${drawIndex}`);
 }
 export function migrateLegacyCareer(career: CareerState, flow?: CareerFlow, sourceVersion = 8): CareerVNext {
+  const dated = career.datedSeason;
   const activeYear = flow?.lastResult?.season ?? career.season;
-  const seasonId = `season:${activeYear}`;
+  const seasonId = dated?.calendar.season.id ?? `season:${activeYear}`;
   const careerId = `career:${hash(`${career.seed}|${career.player.id}|${career.originCountry}`)}`;
   const legacyFinal = flow?.lastResult?.cupFinal;
   const pendingId = legacyFinal ? legacyFinal.decisionId ?? `legacy-final:${career.season}:${legacyFinal.competitionId}:${legacyFinal.campaignMatchIndex ?? 0}` : undefined;
   const pendingFinal = pendingId && flow?.activeGame
     ? [{ id: pendingId, date: `${activeYear}-12-31`, seed: domainSeed(career.seed, seasonId, 'moment', pendingId, 0), status: 'pending' as const, legacyUnknown: true }]
     : [];
+  const editions = dated?.calendar.editions.map((edition) => ({ id: edition.id, competitionId: edition.competitionId,
+    seasonId: edition.seasonId, status: edition.status, winnerId: edition.winnerId })) ?? [];
+  const fixtures = dated?.calendar.editions.flatMap((edition) => edition.fixtures.map((item) => ({
+    id: item.id, editionId: item.editionId, homeId: item.homeId, awayId: item.awayId, date: item.date,
+    homeGoals: item.score?.home ?? (dated.pendingMoment?.fixtureId === item.id ? dated.pendingMoment.score.home : 0),
+    awayGoals: item.score?.away ?? (dated.pendingMoment?.fixtureId === item.id ? dated.pendingMoment.score.away : 0),
+    status: item.status === 'complete' ? 'complete' as const : dated.pendingFixtureId === item.id ? 'active' as const : 'scheduled' as const,
+  }))) ?? [];
+  const pendingDatedMoment = dated?.pendingMoment ? [{ id: dated.pendingMoment.id, fixtureId: dated.pendingMoment.fixtureId,
+    clubId: dated.pendingMoment.playerClubId, date: fixtures.find((item) => item.id === dated.pendingMoment?.fixtureId)?.date ?? dated.calendar.currentDate,
+    seed: dated.pendingMoment.seed, status: 'pending' as const, scoreSnapshot: dated.pendingMoment.score }] : [];
+  const knownRelationships = career.socialLife?.relationships?.items.map((item) => ({ id: item.id, npcId: item.npcId, stage: item.stage })) ?? [];
+  const knownChildren = career.socialLife?.family?.children.map((child) => ({ id: child.id, name: child.name, birthDate: child.born })) ?? [];
   const next: CareerVNext = {
-    careerId, schemaVersion: VNEXT_VERSION, seed: career.seed, date: pendingFinal.length || flow?.event ? `${activeYear}-12-31` : `${activeYear}-01-01`, seasonId,
-    phase: pendingFinal.length || flow?.event ? 'decision' : 'summary', player: structuredClone(career.player),
-    seasons: [{ id: seasonId, year: activeYear, closed: false }], competitionEditions: [], fixtures: [], matchMoments: pendingFinal,
-    relationships: [], children: [], eventQueue: (flow?.event ? [flow.event, ...flow.eventQueue] : flow?.eventQueue ?? []).map((item, index) => ({ id: `legacy-event:${activeYear}:${index}:${item.id}`, templateId: item.id, date: `${activeYear}-12-31`, seed: domainSeed(career.seed, seasonId, 'event', item.id, index), status: 'pending', choices: item.choices.map((_, choiceIndex) => ({ id: String(choiceIndex) })) })),
+    careerId, schemaVersion: VNEXT_VERSION, seed: career.seed, date: dated?.calendar.currentDate ?? (pendingFinal.length || flow?.event ? `${activeYear}-12-31` : `${activeYear}-01-01`), seasonId,
+    phase: pendingDatedMoment.length || pendingFinal.length || flow?.event || dated?.pendingEventId ? 'decision' : dated ? 'inSeason' : 'summary', player: structuredClone(career.player),
+    seasons: [{ id: seasonId, year: activeYear, closed: false }], competitionEditions: editions, fixtures, matchMoments: [...pendingDatedMoment, ...pendingFinal],
+    relationships: knownRelationships, children: knownChildren, eventQueue: (flow?.event ? [flow.event, ...flow.eventQueue] : flow?.eventQueue ?? []).map((item, index) => ({ id: `legacy-event:${activeYear}:${index}:${item.id}`, templateId: item.id, date: dated?.calendar.currentDate ?? `${activeYear}-12-31`, seed: domainSeed(career.seed, seasonId, 'event', item.id, index), status: 'pending', choices: item.choices.map((_, choiceIndex) => ({ id: String(choiceIndex) })) })),
     walletLedger: [], emotionalEffects: [], personality: {}, publicImage: { followers: 0, trust: 50 },
-    clubStints: [{ id: `legacy-stint:${career.player.clubId}:${activeYear}`, clubId: career.player.clubId, startedAt: `${activeYear}-01-01`, legacyUnknown: true }],
+    clubStints: dated?.clubStints.map((stint) => ({ id: stint.id, clubId: stint.clubId, startedAt: stint.start, endedAt: stint.end }))
+      ?? [{ id: `legacy-stint:${career.player.clubId}:${activeYear}`, clubId: career.player.clubId, startedAt: `${activeYear}-01-01`, legacyUnknown: true }],
     trophies: [], rewardsLedger: [], rngCounters: {}, processedCommandIds: [], wallet: career.balance, currentContract: { clubId: career.contract.clubId, monthlySalary: career.contract.monthlySalary }, subscriptions: [], ownedItems: [...career.shop.ownedPermanent], bets: [],
     legacy: { career: structuredClone(career), flow: flow ? structuredClone(flow) : undefined, sourceVersion },
-    legacyUnknown: ['historicalFixtures', 'historicalWalletEntries', 'youthTitles', 'relationships', 'children', 'monthlyTransactions', 'historicalCompetitionEditions'],
+    legacyUnknown: ['historicalFixtures', 'historicalWalletEntries', 'youthTitles', 'monthlyTransactions', 'historicalCompetitionEditions',
+      ...(!career.socialLife?.relationships ? ['relationships'] : []), ...(!career.socialLife?.family ? ['children'] : [])],
   };
   assertCareerVNext(next);
   return next;
@@ -101,7 +120,7 @@ export function assertCareerVNext(value: unknown): asserts value is CareerVNext 
   if (new Set(parsed.trophies.map((item) => item.editionId)).size !== parsed.trophies.length) throw new Error('Edição com dois campeões');
   if (new Set(parsed.ownedItems).size !== parsed.ownedItems.length) throw new Error('Item duplicado');
   if (parsed.walletLedger.length && parsed.walletLedger.at(-1)?.balanceAfter !== parsed.wallet) throw new Error('Carteira divergente');
-  for (const item of parsed.matchMoments) if (item.fixtureId && !parsed.fixtures.some((fixture) => fixture.id === item.fixtureId)) throw new Error('Momento sem partida');
+  for (const item of parsed.matchMoments) if (item.fixtureId && !parsed.fixtures.some((fixture) => fixture.id === item.fixtureId && (!item.clubId || [fixture.homeId, fixture.awayId].includes(item.clubId)))) throw new Error('Momento sem partida ou clube participante');
   for (const fixture of parsed.fixtures) if (!parsed.competitionEditions.some((edition) => edition.id === fixture.editionId)) throw new Error('Partida sem edição');
 }
 
@@ -138,7 +157,9 @@ export function reduceCareerVNext(current: CareerVNext, command: VNextCommand): 
       if (item.fixtureId) {
         const fixture = next.fixtures.find((entry) => entry.id === item.fixtureId)!;
         if (!item.scoreSnapshot || fixture.homeGoals !== item.scoreSnapshot.home || fixture.awayGoals !== item.scoreSnapshot.away) throw new Error('Placar alterado após a abertura');
-        fixture.homeGoals += result.goalsFor; fixture.awayGoals += result.goalsAgainst;
+        const away = item.clubId === fixture.awayId;
+        fixture.homeGoals += away ? result.goalsAgainst : result.goalsFor;
+        fixture.awayGoals += away ? result.goalsFor : result.goalsAgainst;
       }
       item.result = result; item.status = 'resolved';
       if (item.reward) { debit(item.reward, 'moment', item.id); next.rewardsLedger.push({ id: `reward:${item.id}`, sourceId: item.id, kind: 'moment', amount: item.reward }); }

@@ -1,0 +1,44 @@
+# O REI v2 — estado de execução
+
+Atualizado em 16/11/2026 na branch `rea-maggio-games-n-features`. Fonte de verdade: código e testes, não a demonstração Railway. Consulte também `vnext-traceability.md` e `special3d-proof.md`.
+
+## Etapa atual
+
+- A carreira jogável continua no envelope v8. Calendário datado, fixtures, social, família e estreia foram adicionados incrementalmente ao fluxo principal.
+- `game/vnext.ts` e seu envelope v9 são uma arquitetura paralela com migração e comandos testados. A tela principal ainda não despacha seus comandos, portanto o v9 não está aceito como fonte única.
+- Treze minijogos normais permanecem jogáveis; o especial WebGL2 continua classificado como protótipo até os portões de visual, animação, integração e dispositivo físico.
+
+## Decisões vigentes
+
+- Preservar marca O REI, catálogo de clubes, posições ATA/MEI/GOL, importação/exportação, conta/sync, PWA, Copa de 48 e Super Mundial de 32.
+- Uma partida `requiresPlayable` só se resolve por controle jogável. O resultado é vinculado ao fixture e deve ser aplicado uma vez.
+- Seeds são separadas por domínio e IDs estáveis impedem ressorteio após recarga.
+- Saves antigos conservam contratos, propostas e histórico. Campos sem dados históricos suficientes recebem `legacyUnknown` no v9.
+- Não classificar a prova 3D como produto final; medições em Chrome emulado não substituem aparelho físico nem revisão visual do sócio.
+
+## Áreas e arquivos tocados neste checkpoint
+
+- `game/calendar-career.ts`, `game/calendar-fixtures.ts`, `game/world-tournaments.ts`, `game/engine.ts`, `app/page.tsx`: calendário, Copa/Super Mundial, decisão esportiva e fluxo.
+- `game/social-life.ts`, `game/relationships.ts`, `game/family-life.ts`, `components/social-scene.tsx`, `components/life-panel.tsx`: pessoas, relações e família.
+- `game/persistence.ts`, `game/vnext.ts`: migração, backup e reentrada.
+- `game/special3d.ts`, `components/special3d-scene.tsx`: prova 3D jogável e checkpoint.
+- `scripts/verify-*.mjs`, `scripts/browser-*.mjs`: regressão de domínio e navegador.
+
+## Validação já executada
+
+- `npm run typecheck`, `npm test`, `npm run build:local` e `npm run lint -- --quiet` passaram antes da revisão final deste checkpoint; repetir após qualquer edição posterior.
+- `scripts/browser-calendar.mjs`: temporada, recarga, importação/exportação e manifesto PWA em 1365 e 390 px.
+- `scripts/browser-arcade-results.mjs`: 13 minijogos até resultado nos dois tamanhos.
+- `scripts/browser-salary.mjs`: onze limites de OVR e salários não arredondados.
+- `scripts/browser-special3d.mjs`: prova em desktop e viewport móvel emulado; FPS do Chrome headless não representa celular físico.
+
+## Questões abertas e próximo trabalho
+
+1. Tornar os comandos v9 a fonte única da carreira, por fatias, sem trocar placares ou resultados históricos.
+2. Completar quatro famílias esportivas 3D, avatar humano final e integração de resultados a fixtures, com revisão visual e medição em aparelhos reais.
+3. Expandir continuações sociais urgentes, variedade de arcos e consequências familiares persistentes.
+4. Revalidar sincronização remota, fluxo de mercado completo e carreira longa em dispositivos reais.
+
+## Como retomar
+
+Ler `AGENTS.md` aplicável, `git status`, a linha da matriz relacionada à tarefa e apenas os módulos citados nessa linha. Antes de alterar o fluxo, executar os testes de domínio correspondentes. Depois, validar typecheck, testes, build e um percurso no navegador, atualizar esta nota e registrar precisamente o que permanece protótipo.

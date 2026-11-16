@@ -4,6 +4,8 @@ import { createServer } from 'vite';
 const server = await createServer({ configFile: false, server: { middlewareMode: true, watch: null } });
 try {
   const { baseAttributes } = await server.ssrLoadModule('/game/engine.ts');
+  const { clubs, competitions } = await server.ssrLoadModule('/game/catalog.ts');
+  const { enterDatedSeason, advanceCareerCalendar } = await server.ssrLoadModule('/game/calendar-career.ts');
   const persistence = await server.ssrLoadModule('/game/persistence.ts');
   const vnext = await server.ssrLoadModule('/game/vnext.ts');
   const { shopProducts } = await server.ssrLoadModule('/game/economy.ts');
@@ -22,15 +24,66 @@ try {
     assert.equal(restored.source, 'legacy'); assert.equal(restored.career.legacy.sourceVersion, version);
     assert.equal(restored.career.wallet, career.balance);
   }
+  const oldLargeSave = JSON.stringify({ ...career, currentCompetition: 'Liga '.repeat(25_000) });
+  const backupMap = new Map([[persistence.SAVE_KEY, oldLargeSave]]);
+  const backupAdapter = { getItem: (key) => backupMap.get(key) ?? null, setItem: (key, value) => backupMap.set(key, value) };
+  persistence.writeSave(backupAdapter, { version: 8, career: { ...career, saveVersion: 8 } });
+  assert.match(backupMap.get(persistence.BACKUP_KEY), /^o-rei-backup:gzip:1:/, 'large legacy save uses compressed backup');
+  backupMap.set(persistence.SAVE_KEY, 'damaged primary');
+  const fromCompressedBackup = persistence.readVNext(backupAdapter);
+  assert.equal(fromCompressedBackup.source, 'legacy', 'vNext can migrate a valid compressed legacy backup');
+  assert.equal(fromCompressedBackup.career.legacy.sourceVersion, 7, 'the backup retains its original schema version');
+  assert.equal(fromCompressedBackup.career.wallet, career.balance);
+  assert.equal(backupMap.get(persistence.SAVE_KEY), 'damaged primary', 'migration does not overwrite the damaged original');
   storage.set(persistence.SAVE_KEY, JSON.stringify(career));
   const flow = { lastResult: { cupFinal: { competitionId: 'cup', competitionName: 'Copa', opponentClubId: 'b', opponentClubName: 'Rival', decisionId: 'final:2028' } }, activeGame: { id: 'timing' }, event: null, eventQueue: [], finalQueue: [] };
   const pending = vnext.migrateLegacyCareer(career, flow, 7);
   assert.equal(pending.matchMoments[0].id, 'final:2028');
+  const checkpointOnly = new Map([[persistence.VNEXT_SAVE_KEY, persistence.encodeVNext(pending)]]);
+  const checkpointStorage = { getItem: (key) => checkpointOnly.get(key) ?? null, setItem: (key, value) => checkpointOnly.set(key, value) };
+  const recoveredPending = persistence.readSave(checkpointStorage);
+  assert.equal(recoveredPending.save.flow.activeGame.id, 'timing', 'vNext checkpoint restores the same pending final');
+  assert.equal(recoveredPending.save.flow.lastResult.cupFinal.decisionId, 'final:2028');
+  assert.equal(checkpointOnly.has(persistence.SAVE_KEY), false, 'recovery does not silently rewrite the original save');
+  checkpointOnly.set(persistence.SAVE_KEY, 'damaged legacy bytes');
+  assert.equal(persistence.readSave(checkpointStorage).save.flow.activeGame.id, 'timing', 'damaged legacy remains recoverable');
+  assert.equal(checkpointOnly.get(persistence.SAVE_KEY), 'damaged legacy bytes');
+  const advancedCheckpoint = vnext.reduceCareerVNext(vnext.migrateLegacyCareer(career), { type: 'PAY_MONTH', commandId: 'pay:recovery', monthId: '2028-01' });
+  checkpointOnly.set(persistence.VNEXT_SAVE_KEY, persistence.encodeVNext(advancedCheckpoint));
+  assert.equal(persistence.readSave(checkpointStorage).save, undefined, 'stale embedded snapshot is not opened after vNext-only commands');
+  assert.match(persistence.readSave(checkpointStorage).warning, /preservados/);
+  checkpointOnly.set(persistence.VNEXT_SAVE_KEY, 'corrupted checkpoint bytes');
+  checkpointOnly.set(persistence.VNEXT_BACKUP_KEY, persistence.encodeVNext(pending));
+  assert.equal(persistence.readSave(checkpointStorage).save.flow.lastResult.cupFinal.decisionId, 'final:2028', 'checkpoint backup restores pending final');
+  assert.equal(checkpointOnly.get(persistence.VNEXT_SAVE_KEY), 'corrupted checkpoint bytes');
   storage.set(persistence.SAVE_KEY, JSON.stringify({ version: 8, career: { ...career, saveVersion: 8 }, flow: { ...flow, screen: 'career', eventQueue: [], finalQueue: [], seasonSummary: false, seasonConsequences: [], upgradeReady: false, gameAttempt: 0, celebration: null } }));
   assert.equal(persistence.readVNext(adapter).career.matchMoments[0].id, 'final:2028');
   storage.set(persistence.SAVE_KEY, JSON.stringify(career));
   assert.equal(vnext.migrateLegacyCareer(career, flow, 7).matchMoments[0].seed, pending.matchMoments[0].seed);
   assert.equal(pending.legacy.flow.lastResult.cupFinal.decisionId, 'final:2028');
+  const startingClub = clubs.find((item) => item.name === 'Chapecoense');
+  const datedCareer = enterDatedSeason({ ...career, saveVersion: 8, player: { ...player, clubId: startingClub.id },
+    contract: { ...career.contract, clubId: startingClub.id }, currentCompetition: competitions.find((item) => item.id === startingClub.leagueId).name,
+    leagueAssignments: Object.fromEntries(clubs.map((item) => [item.id, item.leagueId])), clubHistory: [{ clubId: startingClub.id, titles: [] }],
+    mode: 'normal', clubDynamics: {}, clubHonors: {}, campaignQualifications: {}, competitionWinners: {}, campaignMiniGames: {},
+    recentEventIds: [], recentCardIds: [], recentMiniGameIds: [] });
+  let live = datedCareer;
+  for (let index = 0; index < 10 && !live.datedSeason.pendingMoment; index++) {
+    const step = advanceCareerCalendar(live, `migration-fixture:${index}`);
+    live = step.state;
+    if (step.pendingEvent) throw new Error('Expected first fixture before social event');
+  }
+  assert.ok(live.datedSeason.pendingMoment, 'a playable dated fixture was reached');
+  const datedCheckpoint = vnext.migrateLegacyCareer(live, undefined, 8);
+  const datedMoment = live.datedSeason.pendingMoment;
+  assert.equal(datedCheckpoint.matchMoments[0].id, datedMoment.id);
+  assert.equal(datedCheckpoint.matchMoments[0].clubId, startingClub.id);
+  assert.deepEqual(datedCheckpoint.matchMoments[0].scoreSnapshot, datedMoment.score);
+  assert.equal(datedCheckpoint.fixtures.find((item) => item.id === datedMoment.fixtureId).status, 'active');
+  assert.equal(datedCheckpoint.date, live.datedSeason.calendar.currentDate);
+  assert.equal(datedCheckpoint.phase, 'decision');
+  assert.equal(persistence.decodeVNext(persistence.encodeVNext(datedCheckpoint)).matchMoments[0].id, datedMoment.id);
+  assert.throws(() => vnext.reduceCareerVNext(datedCheckpoint, { type: 'ADVANCE_TO_NEXT_EVENT', commandId: 'skip-dated-fixture', nextDate: '2029-01-01' }), /pendente/i);
   assert.throws(() => vnext.reduceCareerVNext(pending, { type: 'ADVANCE_TO_NEXT_EVENT', commandId: 'advance', nextDate: '2029-01-01' }), /pendente/i);
   const withEvent = { ...pending, matchMoments: [], eventQueue: [{ id: 'event:1', templateId: 'example', date: '2028-01-01', seed: 1, status: 'pending', choices: [{ id: 'a', walletDelta: -10 }] }] };
   assert.throws(() => vnext.reduceCareerVNext(withEvent, { type: 'RESOLVE_EVENT', commandId: 'event:bad', eventId: 'event:1', choiceId: 'b' }), /indisponível/);
@@ -54,6 +107,10 @@ try {
   const complete = { type: 'COMPLETE_MOMENT', commandId: 'complete:1', momentId: 'moment:1', result: { version: 1, won: true, goalsFor: 1, goalsAgainst: 0 } };
   const won = vnext.reduceCareerVNext(withEdition, complete);
   assert.equal(won.fixtures[0].homeGoals, 1); assert.equal(won.wallet, 1000100); assert.equal(won.rewardsLedger.length, 1);
+  const awayMoment = { ...withEdition, matchMoments: [{ ...withEdition.matchMoments[0], clubId: 'club:b' }] };
+  const awayWin = vnext.reduceCareerVNext(awayMoment, complete);
+  assert.equal(awayWin.fixtures[0].homeGoals, 0, 'away moment does not credit the home side');
+  assert.equal(awayWin.fixtures[0].awayGoals, 1);
   assert.equal(vnext.reduceCareerVNext(won, complete), won);
   assert.throws(() => vnext.reduceCareerVNext(withEdition, { type: 'CLOSE_SEASON', commandId: 'close:bad', nextSeasonId: 'season:2029', nextDate: '2029-01-01' }), /pendentes/);
   const closed = vnext.reduceCareerVNext(won, { type: 'CLOSE_SEASON', commandId: 'close:2028', nextSeasonId: 'season:2029', nextDate: '2029-01-01' });

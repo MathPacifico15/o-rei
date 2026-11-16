@@ -142,7 +142,8 @@ export function mazeRoute(seed: number, round = 1, size = 5) {
 }
 export function createRound(mode: Round['mode'], seed: number, difficulty: Difficulty = 'standard', round = 1, challenge?: ChallengeContext): Round {
   const random = rng(seed + round * 31), n = (max: number) => Math.floor(random() * max), t = tuning[difficulty];
-  let board: number[] = [], sequence: number[] = [], swaps: number[][] = [];
+  let board: number[] = [], sequence: number[] = [];
+  const swaps: number[][] = [];
   let target = n(4), preview = t.preview;
   if (mode === 'code') { sequence = shuffled([1, 2, 3, 4, 5, 6, 7, 8, 9], random).slice(0, 5); preview = [2000, 1300, 800][Math.min(2, Math.max(0, round - 1))]; }
   if (mode === 'pairs') { board = shuffled([...Array(8).keys(), ...Array(8).keys()], random); preview = 1850; }
@@ -247,7 +248,7 @@ export function actRound(s: Round, value: number): Round {
   if (s.mode === 'shot' && (value < 0 || value >= 3)) return s;
   if (s.mode === 'montyHall' && (value < 0 || value >= (s.input.length ? 2 : 3))) return s;
   if (s.mode === 'throughPass' && value !== 0) return s;
-  let next = { ...s, input: [...s.input], board: [...s.board], steps: s.steps + 1, feedback: 'Jogada registrada.' };
+  const next = { ...s, input: [...s.input], board: [...s.board], steps: s.steps + 1, feedback: 'Jogada registrada.' };
   const mistake = () => { next.errors++; next.feedback = 'Não foi desta vez. Ajuste a próxima jogada.'; return next.errors >= mistakeLimit(s) ? end(next, false) : next; };
   if (s.mode === 'timing' || s.mode === 'goldZone') return end(next, Math.abs(markerAt(s) - targetCenter(s)) <= targetWidth(s) / 2);
   if (s.mode === 'cups') return end({ ...next, input: [value] }, value === s.target);

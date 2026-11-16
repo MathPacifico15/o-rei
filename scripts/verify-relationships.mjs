@@ -31,6 +31,9 @@ try{
  assert.deepEqual(registerAgreementIncident(loaded,incident),loaded);
  const due=loaded.items[0].incidents[0].discoveryDate;
  if(due){const discovered=resolveScheduledDiscovery(loaded,due);assert.equal(discovered.items[0].trust,loaded.items[0].trust-20);assert.deepEqual(resolveScheduledDiscovery(discovered,due),discovered);}
+ if(due){const fragile={...loaded,items:loaded.items.map(item=>({...item,trust:30}))};
+  const ended=resolveScheduledDiscovery(fragile,due);assert.equal(ended.items[0].stage,'ex','NPC may end a low-trust relationship');
+  assert.match(ended.items[0].history.at(-1).note,/outra pessoa/);}
  apply('terminar','2026-09-01');assert.equal(state.items[0].stage,'ex');assert.equal(state.items[0].incidents.length,1);
  apply('ficar','2027-01-01');assert.equal(state.items.length,2);assert.notEqual(state.items[0].id,state.items[1].id);
  console.log('Relationships: age, transitions, agreements, discovery, idempotency, separation passed.');

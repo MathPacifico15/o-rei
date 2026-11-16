@@ -1,21 +1,36 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { createServer } from 'vite';
 import fs from 'node:fs';
 import path from 'node:path';
 const output = process.env.O_REI_QA_OUTPUT ?? path.join(process.env.TEMP ?? '.', 'o-rei-special3d');
 fs.mkdirSync(output, { recursive: true });
+const dataServer = await createServer({ root: process.cwd(), configFile: false, server: { middlewareMode: true, watch: null } });
+const { clubs, competitions } = await dataServer.ssrLoadModule('/game/catalog.ts');
+const { baseAttributes, computeOvr } = await dataServer.ssrLoadModule('/game/engine.ts');
+const { decodeSave } = await dataServer.ssrLoadModule('/game/persistence.ts');
+const club = clubs.find(item => item.name === 'Chapecoense');
+assert.ok(club);
+const player = { id: 'browser-3d-player', name: 'Atleta Teste', nationality: 'Brasil', position: 'ATA', preferredFoot: 'Direito', heightCm: 180, shirtNumber: 9, age: 23, clubId: club.id, attributes: baseAttributes(), form: 70, fame: 25, salary: 40_000, marketValue: 800_000, games: 0, goals: 0, assists: 0, cleanSheets: 0, saves: 0, injuries: 0, titles: [], awards: [], judasAt: [], clubIdolatry: { [club.id]: 18 } };
+const career = { seed: 104, season: 2027, saveVersion: 8, player, history: [], clubHistory: [{ clubId: club.id, titles: [] }], currentCompetition: competitions.find(item => item.id === club.leagueId).name, mode: 'normal', balance: 0, contract: { clubId: club.id, monthlySalary: 40_000, seasonsRemaining: 3, role: 'titular', expectedMinutes: 72 }, leagueAssignments: Object.fromEntries(clubs.map(item => [item.id, item.leagueId])), leagueTables: {}, shop: { ownedPermanent: [], activeSeasonal: [], freeUses: [] }, nationalTeam: { games: 0, goals: 0, assists: 0, titles: [] }, originCountry: club.country, highestOvr: computeOvr(player), clubDynamics: {}, clubHonors: {}, campaignQualifications: {}, competitionWinners: {}, campaignMiniGames: {}, recentEventIds: [], recentCardIds: [], recentMiniGameIds: [] };
+const flow = { screen: 'career', lastResult: null, event: null, eventQueue: [], seasonSummary: false, seasonConsequences: [], upgradeReady: false, activeGame: null, gameAttempt: 0, finalQueue: [], celebration: null };
+const save = JSON.stringify({ version: 8, career, flow });
+decodeSave(save);
+const server = await createServer({ configFile: 'vite.local.config.ts', server: { host: '127.0.0.1', port: 4193, strictPort: true } });
+await server.listen();
 const browser = await chromium.launch({ channel: process.env.O_REI_CHROME_PATH ? undefined : 'chrome', executablePath: process.env.O_REI_CHROME_PATH || undefined, headless: true, args: ['--enable-webgl', '--enable-unsafe-swiftshader'] });
 const reports = [];
 try {
   for (const viewport of [{ width: 1365, height: 900 }, { width: 390, height: 844 }]) {
-    const page = await browser.newPage({ viewport, deviceScaleFactor: 1, hasTouch: viewport.width < 500 });
+    const context = await browser.newContext({ viewport, deviceScaleFactor: 1, hasTouch: viewport.width < 500 });
+    await context.addInitScript(value => { if (!localStorage.getItem('o-rei-career')) localStorage.setItem('o-rei-career', value); }, save);
+    const page = await context.newPage();
     const errors = []; page.on('pageerror', (error) => errors.push(error.message));
     const started = performance.now();
-    await page.goto('http://127.0.0.1:4183/');
-    await page.getByRole('button', { name: /COMEÇAR CARREIRA/ }).click();
-    await page.getByRole('button', { name: /ASSINAR PRIMEIRO CONTRATO/ }).click();
+    await page.goto('http://127.0.0.1:4193/');
+    await page.getByRole('button', { name: /CONTINUAR CARREIRA/ }).click();
     await page.getByRole('button', { name: 'TREINAR MINIJOGOS' }).click();
-    await page.getByRole('button', { name: /Um lance no estádio/ }).click();
+    await page.getByRole('button', { name: /Passe e finalização/ }).click();
     await page.locator('.special3d-stage canvas').waitFor({ timeout: 20000 });
     const canvasLoadedMs = Math.round(performance.now() - started);
     assert.equal(await page.getByText('Este aparelho não oferece WebGL2').count(), 0, 'WebGL2 available');
@@ -28,7 +43,7 @@ try {
     await page.reload();
     await page.getByRole('button', { name: /CONTINUAR CARREIRA/ }).click();
     await page.getByRole('button', { name: 'TREINAR MINIJOGOS' }).click();
-    await page.getByRole('button', { name: /Um lance no estádio/ }).click();
+    await page.getByRole('button', { name: /Passe e finalização/ }).click();
     await page.locator('.special3d-stage canvas').waitFor();
     assert.equal(await page.getByRole('button', { name: 'ENTRAR EM CAMPO' }).count(), 0, 'checkpoint resumed after reload');
     const attempts = await page.locator('.special3d-hud').innerText(); assert.ok(attempts.includes('0/2'));
@@ -45,7 +60,7 @@ try {
     const label = await page.locator('.special3d-message').innerText();
     const fps = Number((await page.locator('.special3d-hud').innerText()).match(/(\d+) FPS/)?.[1] ?? 0);
     await page.screenshot({ path: path.join(output, `${viewport.width}-scene.png`) });
-    const resources = await page.evaluate(() => performance.getEntriesByType('resource').reduce((sum, item) => sum + (item.encodedBodySize || 0), 0));
+    const measurements = await page.evaluate(() => ({ resources: performance.getEntriesByType('resource').reduce((sum, item) => sum + (item.encodedBodySize || 0), 0), heap: performance.memory?.usedJSHeapSize ?? null }));
     const horizontalOverflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
     assert.deepEqual(errors, []);
     assert.equal(await page.locator('.special3d-result').count() > 0, true, 'moment resolves through play');
@@ -64,9 +79,36 @@ try {
       }
       await page.locator('.special3d-result').waitFor({ timeout: 9000 });
     }
-    reports.push({ viewport, canvasLoadedMs, fps, inputFeedbackMs, label, encodedResourceBytes: resources, resultVisible: true, horizontalOverflow, errors });
-    await page.close();
+    reports.push({ viewport, canvasLoadedMs, fps, inputFeedbackMs, label, encodedResourceBytes: measurements.resources, usedJSHeapBytes: measurements.heap, resultVisible: true, horizontalOverflow, errors, device: 'Chrome desktop emulation; not a physical phone' });
+    await page.getByRole('button', { name: 'VOLTAR AO TREINO' }).click();
+    for (const family of [
+      { name: 'Triangulação', action: 'PASSAR', finish: 'CHUTAR' },
+      { name: 'Chute com bloqueio', action: 'CHUTAR' },
+      { name: 'Cruzamento e cabeceio', action: 'CABECEAR' },
+    ]) {
+      await page.getByRole('button', { name: 'TREINAR MINIJOGOS' }).click();
+      await page.getByRole('button', { name: family.name, exact: false }).click();
+      await page.locator('.special3d-stage canvas').waitFor();
+      await page.getByRole('button', { name: 'ENTRAR EM CAMPO' }).click();
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await page.getByRole('button', { name: family.action, exact: true }).waitFor({ timeout: 8000 });
+        await page.getByRole('button', { name: family.action, exact: true }).click();
+        if (family.finish) {
+          await page.getByRole('button', { name: family.finish, exact: true }).waitFor({ timeout: 8000 });
+          await page.getByRole('button', { name: family.finish, exact: true }).click();
+        }
+        try { await page.locator('.special3d-result').waitFor({ timeout: 3500 }); break; } catch { /* second attempt uses the same scene */ }
+      }
+      await page.getByRole('button', { name: 'VOLTAR AO TREINO' }).waitFor({ timeout: 8000 });
+      const familyResult = await page.locator('.special3d-result').innerText();
+      await page.screenshot({ path: path.join(output, `${viewport.width}-${family.name.replaceAll(' ', '-').toLowerCase()}.png`) });
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+      assert.deepEqual(errors, []);
+      reports.push({ viewport, family: family.name, result: familyResult.slice(0, 100), fps: Number((await page.locator('.special3d-hud').innerText()).match(/(\d+) FPS/)?.[1] ?? 0), device: 'Chrome desktop emulation; not a physical phone' });
+      await page.getByRole('button', { name: 'VOLTAR AO TREINO' }).click();
+    }
+    await context.close();
   }
   fs.writeFileSync(path.join(output, 'report.json'), JSON.stringify(reports, null, 2));
   console.log(reports);
-} finally { await browser.close(); }
+} finally { await browser.close(); await server.close(); await dataServer.close(); }

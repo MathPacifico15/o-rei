@@ -6,8 +6,9 @@ import { selectCareerEvents } from "./career-events";
 import { clubs, competitions } from "./catalog";
 import { countries } from "./countries";
 import { COUNTRY_COMPETITION_RULES, competitionRuleFor, qualifiesForWorldCup, SUPER_MUNDIAL_CONTINENTAL_SOURCES, SUPER_MUNDIAL_RANKING_SLOTS, worldCupEligibilityFor, worldCupMiniGameDifficulty, worldCupParticipants } from "./competition-rules";
-import type { AttributeKey, Attributes, CampaignMatch, CampaignQualification, CampaignResult, CareerEvent, CareerState, Club, ClubCareerRecord, ClubDynamics, ContractOffer, ContractRole, CupFinal, EvolutionFocus, LeagueTable, LeagueTableEntry, MarketWindow, Player, Position, RandomCareerStart, SeasonCampaign, SeasonEvolution, SeasonResult, UpgradeCard } from "./types";
+import type { AttributeKey, Attributes, CampaignMatch, CampaignQualification, CampaignResult, CareerEvent, CareerState, Club, ClubCareerRecord, ClubDynamics, ContractOffer, ContractRole, CupFinal, EvolutionFocus, LeagueTable, LeagueTableEntry, MarketWindow, NationalTeamCampaign, Player, Position, RandomCareerStart, SeasonCampaign, SeasonEvolution, SeasonResult, UpgradeCard } from "./types";
 import { rescueForDecision } from "./world-tournaments";
+import { CONTINENTAL_CHAMPION_ID_SET } from "./continental-champions";
 
 export const positionAttributeKeys: Record<Position, AttributeKey[]> = {
   GOL: ["reflexo", "elasticidade", "posicionamento", "saida", "lideranca", "fisico"],
@@ -139,15 +140,7 @@ const attackerFinalEvents: CareerEvent[] = [
 ];
 
 function createAttackerFinalEvent(random: () => number): CareerEvent {
-  const scenario = attackerFinalEvents[Math.floor(random() * attackerFinalEvents.length)];
-  const losingChoiceIndex = Math.floor(random() * scenario.choices.length);
-  return {
-    ...scenario,
-    choices: scenario.choices.map((choice, index) => ({
-      ...choice,
-      finalOutcome: index === losingChoiceIndex ? "lose" : "win"
-    }))
-  };
+  return attackerFinalEvents[Math.floor(random() * attackerFinalEvents.length)];
 }
 
 const midfieldFinalEvents: CareerEvent[] = [
@@ -184,15 +177,7 @@ const midfieldFinalEvents: CareerEvent[] = [
 ];
 
 function createGoalkeeperFinalEvent(random: () => number): CareerEvent {
-  const scenario = goalkeeperFinalEvents[Math.floor(random() * goalkeeperFinalEvents.length)];
-  const losingChoiceIndex = Math.floor(random() * scenario.choices.length);
-  return {
-    ...scenario,
-    choices: scenario.choices.map((choice, index) => ({
-      ...choice,
-      finalOutcome: index === losingChoiceIndex ? "lose" : "win"
-    }))
-  };
+  return goalkeeperFinalEvents[Math.floor(random() * goalkeeperFinalEvents.length)];
 }
 
 function pickSeasonEvents(random: () => number, fame: number, _position: Position) {
@@ -333,16 +318,20 @@ export function applyCareerSeasonEvolution(state:CareerState,player:Player,seaso
     return sum+(competition?.kind==='international'||competition?.id==='cwc'?2:competition?.kind==='continental'?1:competition?.kind==='state'?.25:.5);
   },0));
   const random=mulberry32(seed), rating=performance?.rating??prior?.rating??6.5, games=performance?.games??prior?.games??0;
-  let points=player.age>=31?0:Math.min(16,Math.max(0,Math.floor(Math.max(0,rating-6)*2+Math.min(2,games/20)+titlePoints*3+(state.mode==='generational'?1:0)+random())));
+  const performancePoints=Math.max(0,Math.floor(Math.max(0,rating-6)*2+Math.min(2,games/20)+(state.mode==='generational'?1:0)+random()));
   // Normal careers need a viable climb from the mid-50s. Generational players
   // retain their head start, but their natural gains taper sooner as OVR rises.
   const currentOvr=computeOvr(player);
   const growthMultiplier=state.mode==='generational'
-    ? currentOvr<80?1.2:currentOvr<85?1:currentOvr<90?.8:.55
-    : currentOvr<80?2.3:currentOvr<85?1.6:currentOvr<90?1.1:.7;
-  points=Math.min(16,Math.round(points*growthMultiplier));
-  if(currentOvr>=90)points=Math.min(points,12);
-  else if(currentOvr>=85)points=Math.min(points,14);
+    ? currentOvr<80?1.1:currentOvr<85?.9:currentOvr<90?.75:.5
+    : currentOvr<80?3.1:currentOvr<85?1.7:currentOvr<90?.8:.45;
+  const performanceGain=Math.min(16,Math.round(performancePoints*growthMultiplier));
+  // Titles earned in the preceding cycle add a small, separately capped gain.
+  // Keeping them outside the performance cap avoids losing their effect in a great year.
+  const titleGain=currentOvr>=90
+    ? Math.min(9,Math.round(titlePoints*3))
+    : Math.min(5,Math.round(titlePoints*growthMultiplier));
+  let points=player.age>=31?0:Math.min(currentOvr>=90?16:currentOvr>=85?18:21,performanceGain+titleGain);
   const initial=points, keys=positionAttributeKeys[player.position];
   while(points-->0){const eligible=keys.filter(k=>attributes[k]<99);if(!eligible.length)break;const key=eligible[Math.floor(random()*eligible.length)];attributes[key]++;gains[key]=(gains[key]??0)+1;}
   const card=state.cardEvolution?.season===season?state.cardEvolution:undefined;
@@ -967,15 +956,7 @@ function leagueTarget(state: CareerState, leagueId: string, direction: "up" | "d
 }
 
 type PlayerDivisionOutcome = "stayed" | "promoted" | "relegated";
-// Campeões continentais históricos presentes no catálogo, agrupados por país
-// para não confundir clubes homônimos, como Santos e Santos Laguna.
-const protectedChampions: Record<string, string[]> = {
-  Brasil: ["Santos", "Grêmio", "Corinthians", "São Paulo", "Palmeiras", "Flamengo", "Fluminense", "Botafogo", "Atlético-MG", "Cruzeiro", "Internacional", "Vasco da Gama"],
-  Espanha: ["Real Madrid", "Barcelona"], Inglaterra: ["Liverpool", "Manchester United", "Manchester City", "Chelsea", "Nottingham Forest", "Aston Villa"],
-  Alemanha: ["Bayern München", "Bayern Munich", "Borussia Dortmund", "Hamburgo", "Hamburger SV", "Hamburg SV"], Itália: ["AC Milan", "Milan", "Inter", "Internazionale", "Inter de Milão", "Juventus"], França: ["Olympique de Marseille", "Marseille", "Paris Saint-Germain"], Portugal: ["Porto", "FC Porto", "Benfica"], Holanda: ["Ajax", "Ajax Amsterdam", "Feyenoord", "Feyenoord Rotterdam", "PSV", "PSV Eindhoven"], Escócia: ["Celtic"], Romênia: ["Steaua București", "Steaua Bucharest", "FCSB"], Sérvia: ["Estrela Vermelha", "Red Star Belgrade", "Crvena Zvezda"],
-  Argentina: ["Independiente", "Boca Juniors", "River Plate", "Estudiantes", "Estudiantes de La Plata", "Racing", "Racing Club", "San Lorenzo", "Vélez Sarsfield", "Argentinos Juniors"], Uruguai: ["Peñarol", "Nacional"], Paraguai: ["Olimpia", "Club Olimpia"], Colômbia: ["Atlético Nacional", "Once Caldas"], Chile: ["Colo-Colo", "Colo Colo"], Equador: ["LDU Quito", "Liga de Quito"]
-};
-export function protectedFromRelegation(club: Club) { return (protectedChampions[club.country] ?? []).includes(club.name); }
+export function protectedFromRelegation(club: Club) { return CONTINENTAL_CHAMPION_ID_SET.has(club.id); }
 export function receivesSurvivalDecision(club: Club, inTopDivision: boolean, inDropZone: boolean, roll: number) {
   return inTopDivision && inDropZone && !protectedFromRelegation(club) && roll < .35;
 }
@@ -1156,6 +1137,8 @@ export function applyFinalConsequence(state: CareerState, final: CupFinal, won: 
 export interface DatedSeasonSnapshot {
   tables: Record<string, LeagueTable>;
   campaigns: CampaignResult[];
+  nationalCampaign?: CampaignResult;
+  nationalTeamCampaign?: NationalTeamCampaign & { reachedFinal?: boolean; opponentId?: string; opponentName?: string };
   balance: number;
   salaryPaid: number;
   playerGames: number;
@@ -1262,11 +1245,15 @@ export function simulateSeason(state: CareerState, dated?: DatedSeasonSnapshot):
   const pendingDivisionSettlement = playerNeedsDivisionDecision ? { country: playerCountry, playerClubId: player.clubId, playerLeagueId: leagueId } : undefined;
   const legacyCampaigns = buildCampaigns(state, club, seasonOvr, player.form, random);
   const generatedCampaigns = dated
-    ? { campaigns: [...dated.campaigns, ...legacyCampaigns.campaigns.filter((campaign) => campaign.competitionId === "cwc")],
-        finals: legacyCampaigns.finals.filter((final) => final.competitionId === "cwc") }
+    ? { campaigns: [...dated.campaigns, ...(dated.campaigns.some((campaign) => campaign.competitionId === 'cwc')
+        ? [] : legacyCampaigns.campaigns.filter((campaign) => campaign.competitionId === 'cwc'))],
+        finals: dated.campaigns.some((campaign) => campaign.competitionId === 'cwc')
+          ? [] : legacyCampaigns.finals.filter((final) => final.competitionId === 'cwc') }
     : legacyCampaigns;
-  const national=simulateFullNationalTeam(player,state.season,ovr,random);
-  const worldCupCampaign = national?.competitionId === "wc" ? buildWorldCupCampaign(state, player, random) : { campaign: undefined, finals: [] as CupFinal[] };
+  const national=dated?.nationalTeamCampaign ?? simulateFullNationalTeam(player,state.season,ovr,random);
+  const worldCupCampaign = dated?.nationalCampaign
+    ? { campaign: dated.nationalCampaign, finals: [] as CupFinal[] }
+    : national?.competitionId === "wc" ? buildWorldCupCampaign(state, player, random) : { campaign: undefined, finals: [] as CupFinal[] };
   if (worldCupCampaign.campaign) generatedCampaigns.campaigns.push(worldCupCampaign.campaign);
   const promotionTarget = inPromotionPlayoff ? leagueTarget(seasonState, leagueId, "up") : undefined;
   const divisionFinal: CupFinal | undefined = relegation
@@ -1278,7 +1265,7 @@ export function simulateSeason(state: CareerState, dated?: DatedSeasonSnapshot):
       ? divisionFinal
     : worldCupCampaign.finals[0]
       ? worldCupCampaign.finals[0]
-      : national?.reachedFinal && national.competitionId
+      : national?.reachedFinal && national.competitionId && national.opponentId && national.opponentName
       ? { competitionId: national.competitionId, competitionName: national.competition, opponentClubId: national.opponentId, opponentClubName: national.opponentName, stakes: "cup", phase: "title", scope: "national" }
       : generatedCampaigns.finals[0];
   const contract=activeContract ?? {clubId:player.clubId,monthlySalary:4_000,seasonsRemaining:3,role:"promessa" as const,expectedMinutes:30};
@@ -1307,7 +1294,7 @@ export function simulateSeason(state: CareerState, dated?: DatedSeasonSnapshot):
   const generationalBreakthrough=generational && state.history.length===1 && player.age===18 && (goals+assists>=8||ovr>=70);
   const marketState={ ...state, player, contract: nextContract, highestOvr, originCountry: state.originCountry ?? club.country };
   const marketWindow=(generationalBreakthrough || opensMarket) && !loan ? prepareMarketWindow(marketState) : undefined;
-  const nationalTeam={games:(state.nationalTeam?.games??0)+(national?.games??0),goals:(state.nationalTeam?.goals??0)+(national?.goals??0),assists:(state.nationalTeam?.assists??0)+(national?.assists??0),titles:[...(state.nationalTeam?.titles??[])]};
+  const nationalTeam={games:(state.nationalTeam?.games??0)+(national?.games??0),goals:(state.nationalTeam?.goals??0)+(national?.goals??0),assists:(state.nationalTeam?.assists??0)+(national?.assists??0),titles:[...(state.nationalTeam?.titles??[]), ...(dated?.nationalCampaign?.status === 'champion' ? [dated.nationalCampaign.competitionName] : [])]};
   const rating=Number((5.4 + player.form / 100 * 2.3 + Math.min(1.5,(goals+assists)/Math.max(1,games)*2)).toFixed(1));
   const automaticEvolution = state.evolutionRulesVersion===2
     ? applyCareerSeasonEvolution(state,{ ...player, age: seasonStartAge },state.season,state.seed+state.season*193,{games,rating})
@@ -1319,9 +1306,9 @@ export function simulateSeason(state: CareerState, dated?: DatedSeasonSnapshot):
   const normalFinals = generatedCampaigns.finals.filter((final) => final.stakes !== "campaign");
   // Calendário: supercopa/estadual/copa antes de campanhas internacionais.
   const allCampaignFinals = [...normalFinals, ...worldCupCampaign.finals, ...longCampaigns];
-  const campaignFinals = divisionFinal ? [divisionFinal, ...allCampaignFinals] : worldCupCampaign.finals[0] ? allCampaignFinals : national?.reachedFinal && national.competitionId ? [cupFinal!, ...allCampaignFinals] : allCampaignFinals;
+  const campaignFinals = divisionFinal ? [divisionFinal, ...allCampaignFinals] : worldCupCampaign.finals[0] ? allCampaignFinals : national?.reachedFinal && national.competitionId && national.opponentId && national.opponentName ? [cupFinal!, ...allCampaignFinals] : allCampaignFinals;
   const calendar=[{competition:league?.name??"Liga",phase:`${row.position}º lugar`},...generatedCampaigns.campaigns.map((campaign)=>({competition:campaign.competitionName,phase:campaign.phase,opponent:campaign.matches.at(-1)?.opponentName})),...(national?[{competition:national.competition,phase:national.phase}]:[])];
-  const result:SeasonResult={season:state.season,games,goals,assists,cleanSheets,title:leagueTitle ?? datedCupTitles[0],award,injuryWeeks,event:seasonEvents[0],events:seasonEvents,cupFinal:campaignFinals[0],nationalTeamCompetition:national?.competition,nationalTeamTitle:undefined,nationalTeamCampaign:national,leaguePosition:row.position,leaguePoints:row.points,benchAppearances,finalOpportunity:campaignFinals.length>0,leagueId,leagueName:league?.name,clubId:player.clubId,division:league?.tier,contractRole:contract.role,contractMonthlySalary:contract.monthlySalary,rating,annualEarnings:monthlySalary*12+prize,titles:[leagueTitle,...datedCupTitles].filter((value): value is string => Boolean(value)),access:settledAssignments[player.clubId] !== leagueId && (competitions.find(c=>c.id===settledAssignments[player.clubId])?.tier ?? 1) < (league?.tier ?? 1) ? "promoted" : undefined,relegated:settledAssignments[player.clubId] !== leagueId && (competitions.find(c=>c.id===settledAssignments[player.clubId])?.tier ?? 1) > (league?.tier ?? 1),phaseReached:cupFinal ? "Final" : national?.phase,opponentName:campaignFinals[0]?.opponentClubName,calendar,campaigns:generatedCampaigns.campaigns,finals:campaignFinals,evolution};
+  const result:SeasonResult={season:state.season,games,goals,assists,cleanSheets,title:leagueTitle ?? datedCupTitles[0],award,injuryWeeks,event:seasonEvents[0],events:seasonEvents,cupFinal:campaignFinals[0],nationalTeamCompetition:national?.competition,nationalTeamTitle:dated?.nationalCampaign?.status === 'champion' ? dated.nationalCampaign.competitionName : undefined,nationalTeamCampaign:national,leaguePosition:row.position,leaguePoints:row.points,benchAppearances,finalOpportunity:campaignFinals.length>0,leagueId,leagueName:league?.name,clubId:player.clubId,division:league?.tier,contractRole:contract.role,contractMonthlySalary:contract.monthlySalary,rating,annualEarnings:monthlySalary*12+prize,titles:[leagueTitle,...datedCupTitles].filter((value): value is string => Boolean(value)),access:settledAssignments[player.clubId] !== leagueId && (competitions.find(c=>c.id===settledAssignments[player.clubId])?.tier ?? 1) < (league?.tier ?? 1) ? "promoted" : undefined,relegated:settledAssignments[player.clubId] !== leagueId && (competitions.find(c=>c.id===settledAssignments[player.clubId])?.tier ?? 1) > (league?.tier ?? 1),phaseReached:cupFinal ? "Final" : national?.phase,opponentName:campaignFinals[0]?.opponentClubName,calendar,campaigns:generatedCampaigns.campaigns,finals:campaignFinals,evolution};
   const campaignQualifications={...(state.campaignQualifications??{}),[player.clubId]:nextSeasonQualifications(leagueId,row.position,table.entries.length)};
   const competitionWinners={...(state.competitionWinners??{})};
   const clubHonors={...(state.clubHonors??{})};

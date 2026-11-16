@@ -92,7 +92,13 @@ export function resolveScheduledDiscovery(state:RelationshipState,date:string):R
   return {...state,items:state.items.map((item)=>{
     const due=item.incidents.filter((incident)=>!incident.discovered && incident.discoveryDate && incident.discoveryDate<=date);
     if(!due.length)return item;
-    return {...item,trust:clamp(item.trust-20*due.length),incidents:item.incidents.map((incident)=>due.includes(incident)?{...incident,discovered:true}:incident),
-      history:[...item.history,...due.map((incident)=>({id:`discovery:${incident.id}`,date:incident.discoveryDate!,action:'descoberta' as const,note:'Quebra de acordo conhecida'}))]};
+    const trust = clamp(item.trust-20*due.length);
+    const choosesToLeave = trust < 25 && ['namoro','noivado','casamento'].includes(item.stage);
+    return {...item,trust,stage:choosesToLeave?'ex' as const:item.stage,
+      previousStage:choosesToLeave?item.stage as Relationship['previousStage']:item.previousStage,
+      stageSince:choosesToLeave?date:item.stageSince,exclusive:choosesToLeave?false:item.exclusive,
+      incidents:item.incidents.map((incident)=>due.includes(incident)?{...incident,discovered:true}:incident),
+      history:[...item.history,...due.map((incident)=>({id:`discovery:${incident.id}`,date:incident.discoveryDate!,action:'descoberta' as const,note:'Quebra de acordo conhecida'})),
+        ...(choosesToLeave?[{id:`npc-breakup:${item.id}:${date}`,date,action:'terminar' as const,note:'A outra pessoa decidiu encerrar o vínculo após a quebra de confiança'}]:[])]};
   })};
 }

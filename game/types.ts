@@ -198,7 +198,7 @@ export interface CareerEvent {
   copy: string;
   sponsor?: { name: string; logo: string };
   context?: string;
-  choices: Array<{ label: string; fame?: number; idolatry?: number; form?: number; salary?: number; injuryWeeks?: number; finalOutcome?: "win" | "lose" }>;
+  choices: Array<{ label: string; fame?: number; idolatry?: number; form?: number; salary?: number; injuryWeeks?: number }>;
 }
 
 /** A final generated from clubs that can plausibly take part in that cup. */

@@ -2,11 +2,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { avatarPalette, defaultAvatarIdentity, parseAvatarIdentity } from '@/game/avatar';
-import { beginGesture, newCheckpoint, parseCheckpoint, sceneModifiers, seedValue, stepSpecial, type FrozenMoment, type Gesture, type MatchMomentResult, type SpecialCheckpoint } from '@/game/special3d';
+import { beginGesture, newCheckpoint, parseCheckpoint, sceneDirector, sceneModifiers, seedValue, startScene, stepSpecial, type FrozenMoment, type Gesture, type MatchMomentResult, type SpecialCheckpoint } from '@/game/special3d';
 import './special3d-scene.css';
 
-type Rig = { root: THREE.Group; leftLeg: THREE.Bone; rightLeg: THREE.Bone; leftArm: THREE.Bone; rightArm: THREE.Bone; torso: THREE.Bone };
-const labels: Record<string, string> = { received: 'Passe recebido', intercepted: 'Passe interceptado', goal: 'GOL!', saved: 'Boa defesa', blocked: 'Chute bloqueado', post: 'Na trave', wide: 'Para fora', short: 'Força insuficiente', keeperCatch: 'Cruzamento encaixado!', keeperMiss: 'Não conseguiu encaixar' };
+type Rig = { root: THREE.Group; leftLeg: THREE.Bone; rightLeg: THREE.Bone; leftKnee: THREE.Bone; rightKnee: THREE.Bone; leftArm: THREE.Bone; rightArm: THREE.Bone; leftElbow: THREE.Bone; rightElbow: THREE.Bone; torso: THREE.Bone; head: THREE.Bone };
+type Motion = 'idle' | 'run' | 'receive' | 'pass' | 'shot' | 'header' | 'celebrate' | 'dive';
+function animateRig(actor: Rig, motion: Motion, seconds: number, dt: number) {
+  const stride = Math.sin(seconds * 10), breathe = Math.sin(seconds * 2.4);
+  const kick = Math.sin(Math.min(1, seconds / .38) * Math.PI);
+  const target = motion === 'run' ? { leftLeg: stride * .48, rightLeg: -stride * .48, leftKnee: Math.max(0, -stride) * .48, rightKnee: Math.max(0, stride) * .48, leftArm: -stride * .38, rightArm: stride * .38, leftElbow: -.15, rightElbow: -.15, torso: .11, head: 0 }
+    : motion === 'pass' || motion === 'shot' ? { leftLeg: -.34, rightLeg: motion === 'shot' ? .95 * kick : .72 * kick, leftKnee: .18, rightKnee: -.15 * kick, leftArm: -.22, rightArm: .3, leftElbow: -.28, rightElbow: -.28, torso: .2, head: -.12 }
+    : motion === 'receive' ? { leftLeg: -.14, rightLeg: .26, leftKnee: .24, rightKnee: .12, leftArm: -.17, rightArm: .17, leftElbow: -.2, rightElbow: -.2, torso: .08, head: -.15 }
+    : motion === 'header' ? { leftLeg: -.24, rightLeg: -.24, leftKnee: .38, rightKnee: .38, leftArm: -.75, rightArm: -.75, leftElbow: -.4, rightElbow: -.4, torso: -.42, head: .38 }
+    : motion === 'celebrate' ? { leftLeg: -.1, rightLeg: .1, leftKnee: .12, rightKnee: .12, leftArm: -2.35, rightArm: -2.35, leftElbow: -.4, rightElbow: -.4, torso: -.1, head: -.1 }
+    : motion === 'dive' ? { leftLeg: -.3, rightLeg: .35, leftKnee: .25, rightKnee: .25, leftArm: -1.35, rightArm: -1.35, leftElbow: -.2, rightElbow: -.2, torso: .3, head: -.1 }
+    : { leftLeg: breathe * .025, rightLeg: -breathe * .025, leftKnee: .05, rightKnee: .05, leftArm: breathe * .03, rightArm: -breathe * .03, leftElbow: -.08, rightElbow: -.08, torso: breathe * .018, head: -breathe * .018 };
+  const mix = 1 - Math.exp(-Math.max(0, dt) * 15);
+  for (const part of ['leftLeg', 'rightLeg', 'leftKnee', 'rightKnee', 'leftArm', 'rightArm', 'leftElbow', 'rightElbow', 'torso', 'head'] as const) actor[part].rotation.x = THREE.MathUtils.lerp(actor[part].rotation.x, target[part], mix);
+  const spread = motion === 'celebrate' ? .35 : motion === 'dive' ? .95 : motion === 'header' ? .3 : 0;
+  actor.leftArm.rotation.z = THREE.MathUtils.lerp(actor.leftArm.rotation.z, -spread, mix);
+  actor.rightArm.rotation.z = THREE.MathUtils.lerp(actor.rightArm.rotation.z, spread, mix);
+}
+const labels: Record<string, string> = { received: 'Passe recebido', returned: 'Tabela completada', intercepted: 'Passe interceptado', goal: 'GOL!', saved: 'Boa defesa', blocked: 'Chute bloqueado', post: 'Na trave', wide: 'Para fora', short: 'Força insuficiente', keeperCatch: 'Cruzamento encaixado!', keeperMiss: 'Não conseguiu encaixar' };
 function rig(spec: FrozenMoment['avatar'], rival = false, goalkeeper = false): Rig {
   const root = new THREE.Group();
   const appearance = spec.appearance ? parseAvatarIdentity(spec.appearance, spec.age ?? 16) : defaultAvatarIdentity();
@@ -18,7 +35,20 @@ function rig(spec: FrozenMoment['avatar'], rival = false, goalkeeper = false): R
   const bone = (parent: THREE.Object3D, x: number, y: number, z = 0) => { const part = new THREE.Bone(); part.position.set(x, y, z); parent.add(part); return part; };
   const shape = (parent: THREE.Object3D, geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number) => { const mesh = new THREE.Mesh(geometry, material); mesh.position.set(x, y, z); mesh.castShadow = true; parent.add(mesh); return mesh; };
   const hips = bone(root, 0, 1.03), torso = bone(hips, 0, .3);
-  shape(torso, new THREE.CapsuleGeometry(.25, .45, 5, 10), shirt, 0, .18, 0);
+  const jerseyGeometry = new THREE.CylinderGeometry(.26, .2, .62, 16, 8);
+  jerseyGeometry.translate(0, 1.55, 0);
+  const vertices = jerseyGeometry.getAttribute('position');
+  const boneIndices: number[] = [], boneWeights: number[] = [];
+  for (let index = 0; index < vertices.count; index++) {
+    const upper = THREE.MathUtils.clamp((vertices.getY(index) - 1.28) / .52, 0, 1);
+    boneIndices.push(0, 1, 0, 0);
+    boneWeights.push(1 - upper, upper, 0, 0);
+  }
+  jerseyGeometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(boneIndices, 4));
+  jerseyGeometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(boneWeights, 4));
+  const jersey = new THREE.SkinnedMesh(jerseyGeometry, shirt); jersey.castShadow = true; root.add(jersey);
+  root.updateMatrixWorld(true);
+  jersey.bind(new THREE.Skeleton([hips, torso]));
   shape(hips, new THREE.BoxGeometry(.42, .26, .28), shorts, 0, -.04, 0);
   const head = bone(torso, 0, .68);
   const face = shape(head, new THREE.SphereGeometry(.17, 14, 12), skin, 0, .11, 0);
@@ -46,14 +76,16 @@ function rig(spec: FrozenMoment['avatar'], rival = false, goalkeeper = false): R
   }
   const leftArm = bone(torso, -.3, .45), rightArm = bone(torso, .3, .45);
   const glove = new THREE.MeshStandardMaterial({ color: '#e7b752', roughness: .65 });
-  for (const arm of [leftArm, rightArm]) { shape(arm, new THREE.CapsuleGeometry(.085, .27, 4, 8), shirt, 0, -.2, 0); shape(arm, new THREE.CapsuleGeometry(.065, .15, 4, 8), goalkeeper ? glove : skin, 0, -.48, 0); if (goalkeeper) shape(arm, new THREE.BoxGeometry(.16, .13, .12), glove, 0, -.57, .03); if (appearance.accessory === 'munhequeira') shape(arm, new THREE.CylinderGeometry(.071, .071, .045, 10), new THREE.MeshStandardMaterial({ color: '#dcc47b', roughness: .7 }), 0, -.41, 0); }
+  const leftElbow = bone(leftArm, 0, -.39), rightElbow = bone(rightArm, 0, -.39);
+  for (const [arm, elbow] of [[leftArm, leftElbow], [rightArm, rightElbow]]) { shape(arm, new THREE.CapsuleGeometry(.085, .25, 4, 8), shirt, 0, -.18, 0); shape(elbow, new THREE.CapsuleGeometry(.065, .15, 4, 8), goalkeeper ? glove : skin, 0, -.11, 0); if (goalkeeper) shape(elbow, new THREE.BoxGeometry(.16, .13, .12), glove, 0, -.24, .03); if (appearance.accessory === 'munhequeira') shape(elbow, new THREE.CylinderGeometry(.071, .071, .045, 10), new THREE.MeshStandardMaterial({ color: '#dcc47b', roughness: .7 }), 0, -.1, 0); }
   const leftLeg = bone(hips, -.13, -.18), rightLeg = bone(hips, .13, -.18);
-  for (const leg of [leftLeg, rightLeg]) { shape(leg, new THREE.CapsuleGeometry(.095, .32, 4, 8), shorts, 0, -.24, 0); shape(leg, new THREE.CapsuleGeometry(.075, .27, 4, 8), socks, 0, -.64, 0); shape(leg, new THREE.BoxGeometry(.16, .11, .32), shorts, 0, -.87, -.09); }
+  const leftKnee = bone(leftLeg, 0, -.43), rightKnee = bone(rightLeg, 0, -.43);
+  for (const [leg, knee] of [[leftLeg, leftKnee], [rightLeg, rightKnee]]) { shape(leg, new THREE.CapsuleGeometry(.095, .29, 4, 8), shorts, 0, -.22, 0); shape(knee, new THREE.CapsuleGeometry(.075, .27, 4, 8), socks, 0, -.19, 0); shape(knee, new THREE.BoxGeometry(.16, .11, .32), shorts, 0, -.39, -.09); }
   const canvas = document.createElement('canvas'); canvas.width = 128; canvas.height = 128;
   const ctx = canvas.getContext('2d'); if (ctx) { ctx.fillStyle = '#ffffff'; ctx.font = 'bold 92px Arial'; ctx.textAlign = 'center'; ctx.fillText(String(spec.number), 64, 94); }
   const number = new THREE.Mesh(new THREE.PlaneGeometry(.22, .22), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, depthWrite: false })); number.position.set(0, .21, .26); torso.add(number);
   const backNumber = number.clone(); backNumber.rotation.y = Math.PI; backNumber.position.z = -.26; torso.add(backNumber);
-  return { root, torso, leftLeg, rightLeg, leftArm, rightArm };
+  return { root, torso, head, leftLeg, rightLeg, leftKnee, rightKnee, leftArm, rightArm, leftElbow, rightElbow };
 }
 function field(scene: THREE.Scene, quality: 'high' | 'low') {
   const turf = new THREE.Mesh(new THREE.PlaneGeometry(62, 100), new THREE.MeshStandardMaterial({ color: '#294d3a', roughness: 1 })); turf.rotation.x = -Math.PI / 2; turf.position.z = -1; turf.receiveShadow = true; scene.add(turf);
@@ -73,6 +105,7 @@ function field(scene: THREE.Scene, quality: 'high' | 'low') {
 const CHECKPOINT_PREFIX = 'o-rei:special3d:';
 export default function Special3DScene({ context, onClose }: { context: FrozenMoment; onClose: (result?: MatchMomentResult) => void }) {
   const goalkeeper = context.role === 'keeper';
+  const director = sceneDirector(context);
   const initial = useCallback(() => { try { const raw = localStorage.getItem(CHECKPOINT_PREFIX + context.momentId); return raw ? parseCheckpoint(raw, context) : newCheckpoint(context); } catch { return newCheckpoint(context); } }, [context]);
   const [checkpoint, setCheckpoint] = useState<SpecialCheckpoint>(initial);
   const state = useRef(checkpoint); const canvas = useRef<HTMLDivElement>(null); const rendererRef = useRef<THREE.WebGLRenderer | null>(null); const ballRef = useRef<THREE.Mesh | null>(null); const rigs = useRef<Rig[]>([]);
@@ -86,17 +119,17 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
     if (!canvas.current) return;
     let renderer: THREE.WebGLRenderer;
     try { renderer = new THREE.WebGLRenderer({ antialias: quality === 'high', powerPreference: quality === 'low' ? 'low-power' : 'high-performance' }); } catch { queueMicrotask(() => setUnsupported(true)); return; }
-    rendererRef.current = renderer; renderer.setPixelRatio(Math.min(devicePixelRatio, quality === 'low' ? 1 : 1.6)); renderer.shadowMap.enabled = quality === 'high'; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    rendererRef.current = renderer; renderer.setPixelRatio(Math.min(devicePixelRatio, quality === 'low' ? 1 : 1.6)); renderer.shadowMap.enabled = quality === 'high'; renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping;
     canvas.current.appendChild(renderer.domElement);
     const scene = new THREE.Scene(); scene.background = new THREE.Color('#132631'); scene.fog = new THREE.Fog('#132631', 75, 130);
-    const camera = new THREE.PerspectiveCamera(47, 1, .1, 180); camera.position.set(0, goalkeeper ? 8 : 12, goalkeeper ? -54 : 28); camera.lookAt(0, 1, goalkeeper ? -30 : -12); cameraRef.current = camera;
+    const camera = new THREE.PerspectiveCamera(47, 1, .1, 180); camera.position.set(0, goalkeeper ? 8 : 12, goalkeeper ? -54 : director.cameraZ + 12); camera.lookAt(0, 1, goalkeeper ? -30 : director.athleteZ - 20); cameraRef.current = camera;
     scene.add(new THREE.HemisphereLight('#b5d2ee', '#284532', 2.1)); const sunlight = new THREE.DirectionalLight('#fff1cf', 2.6); sunlight.position.set(-11, 25, 8); sunlight.castShadow = quality === 'high'; sunlight.shadow.mapSize.set(1024, 1024); sunlight.shadow.camera.left = -35; sunlight.shadow.camera.right = 35; sunlight.shadow.camera.top = 45; sunlight.shadow.camera.bottom = -55; scene.add(sunlight);
     field(scene, quality);
-    const athlete = rig(context.avatar, false, goalkeeper); athlete.root.position.set(0, 0, goalkeeper ? -46.7 : 8.7); scene.add(athlete.root);
-    const receiver = rig({ ...context.avatar, number: 10 }); receiver.root.position.set(0, 0, goalkeeper ? -19 : -12); scene.add(receiver.root);
-    const defender = rig(context.avatar, true); defender.root.position.set(goalkeeper ? 2 + seedValue(context.seed, 42) * 1.2 : 1.1 + seedValue(context.seed, 2) * 2.2, 0, goalkeeper ? -29 : -4); scene.add(defender.root);
-    const blocker = rig(context.avatar, true); blocker.root.position.set(-1.4 + (seedValue(context.seed, 3) - .5) * 2, 0, -27); blocker.root.visible = !goalkeeper; scene.add(blocker.root);
+    const athlete = rig(context.avatar, false, goalkeeper); athlete.root.position.set(0, 0, director.athleteZ); scene.add(athlete.root);
+    const receiver = rig({ ...context.avatar, number: 10 }); receiver.root.position.set(director.template === 'cross-header' ? -9 : 0, 0, director.receiverZ); receiver.root.visible = director.template !== 'shot-block'; scene.add(receiver.root);
+    const defender = rig(context.avatar, true); defender.root.position.set(goalkeeper ? 2 + seedValue(context.seed, 42) * 1.2 : 1.1 + seedValue(context.seed, 2) * 2.2, 0, goalkeeper ? -29 : -4); defender.root.visible = director.template !== 'shot-block' && director.template !== 'cross-header'; scene.add(defender.root);
+    const blocker = rig(context.avatar, true); blocker.root.position.set(-1.4 + (seedValue(context.seed, 3) - .5) * 2, 0, -27); blocker.root.visible = !goalkeeper && director.template !== 'cross-header'; scene.add(blocker.root);
     const keeper = rig({ ...context.avatar, shirt: '#e2ad45', shorts: '#282f3b', number: 1 }, false, true); keeper.root.position.set(0, 0, -46.7); keeper.root.visible = !goalkeeper; scene.add(keeper.root);
     rigs.current = [athlete, receiver, defender, blocker, keeper];
     const ball = new THREE.Mesh(new THREE.SphereGeometry(.11, 20, 14), new THREE.MeshStandardMaterial({ color: '#f8f6ed', roughness: .75 })); ball.castShadow = true; scene.add(ball); ballRef.current = ball;
@@ -111,7 +144,7 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
       if (!pausedRef.current) {
         accumulator += delta;
         while (accumulator >= 1 / 120) { const previous = state.current; const next = stepSpecial(previous, 1 / 120); prior = previous; state.current = next; accumulator -= 1 / 120;
-          if (next.phase !== previous.phase || next.actions.length !== previous.actions.length) { setCheckpoint(next); setMessage(next.phase === 'keeperRead' ? 'Reposição recebida. Observe o cruzamento e escolha seu mergulho.' : next.actions.length > previous.actions.length ? labels[next.actions.at(-1)!] : next.phase === 'shot' ? 'Passe recebido. Arraste da bola para finalizar.' : next.phase === 'result' ? labels[next.result?.outcome ?? 'short'] : ''); saveFrame(next); }
+          if (next.phase !== previous.phase || next.actions.length !== previous.actions.length) { setCheckpoint(next); setMessage(next.phase === 'keeperRead' ? 'Reposição recebida. Observe o cruzamento e escolha seu mergulho.' : next.phase === 'header' ? 'O cruzamento chegou. Arraste da bola para cabecear.' : next.actions.length > previous.actions.length ? labels[next.actions.at(-1)!] : next.phase === 'shot' ? 'Passe recebido. Arraste da bola para finalizar.' : next.phase === 'result' ? labels[next.result?.outcome ?? 'short'] : ''); saveFrame(next); }
         }
         if (now - lastSave > 400) { lastSave = now; if (state.current.phase.startsWith('flight') || state.current.phase === 'keeperRead') saveFrame(state.current); }
       }
@@ -120,18 +153,29 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
       else keeper.root.position.x = THREE.MathUtils.lerp(prior.keeperX, current.keeperX, alpha);
       defender.root.position.x = goalkeeper ? 2 + seedValue(context.seed, 42) * 1.2 : 1.1 + seedValue(context.seed, 2) * 2.2 + Math.sin(current.elapsed * 2) * .25;
       blocker.root.position.x = -1.4 + (seedValue(context.seed, 3) - .5) * 2 + Math.sin(current.elapsed * 1.5) * .25;
-      const movement = current.phase.startsWith('flight') ? Math.sin(now * .012) * .26 : Math.sin(now * .002) * .02;
-      athlete.leftLeg.rotation.x = movement; athlete.rightLeg.rotation.x = -movement; athlete.leftArm.rotation.x = -movement * .7; athlete.rightArm.rotation.x = movement * .7; athlete.torso.rotation.y = current.phase === 'shot' ? .08 : 0;
+      const athleteMotion: Motion = current.phase === 'flightSave' ? 'dive'
+        : current.phase === 'header' || current.phase === 'flightHeader' ? 'header'
+          : current.phase === 'flightCross' ? 'receive'
+        : current.phase === 'flightShot' ? 'shot'
+          : current.phase === 'flightReturn' ? 'receive'
+          : current.phase === 'flightPass' || current.phase === 'flightDistribution' ? 'pass'
+            : current.phase === 'shot' || current.phase === 'keeperRead' ? 'receive'
+              : (current.phase === 'replay' || current.phase === 'result') && ['goal', 'keeperCatch'].includes(current.result?.outcome ?? '') ? 'celebrate' : 'idle';
+      animateRig(athlete, athleteMotion, athleteMotion === 'idle' ? now / 1000 : current.elapsed, delta);
+      animateRig(receiver, current.phase === 'flightReturn' || current.phase === 'flightCross' ? 'pass' : current.phase === 'flightPass' || current.phase === 'flightDistribution' ? 'run' : current.phase === 'shot' ? 'receive' : 'idle', current.phase === 'flightReturn' || current.phase === 'flightCross' ? current.elapsed : now / 1000, delta);
+      animateRig(defender, current.phase.startsWith('flight') ? 'run' : 'idle', now / 1000 + 1.8, delta);
+      animateRig(blocker, current.phase === 'flightShot' ? 'run' : 'idle', now / 1000 + .9, delta);
+      animateRig(keeper, current.phase === 'flightShot' ? 'dive' : 'idle', current.phase === 'flightShot' ? current.elapsed : now / 1000, delta);
       athlete.root.rotation.z = goalkeeper && current.phase === 'flightSave' ? -Math.sign(current.keeperTarget) * .24 : 0;
-      if (goalkeeper && (current.phase === 'keeperRead' || current.phase === 'flightSave')) { athlete.leftArm.rotation.z = -.65; athlete.rightArm.rotation.z = .65; } else { athlete.leftArm.rotation.z = 0; athlete.rightArm.rotation.z = 0; }
-      receiver.leftLeg.rotation.x = movement * .7; receiver.rightLeg.rotation.x = -movement * .7; keeper.leftArm.rotation.z = -.6; keeper.rightArm.rotation.z = .6;
-      const attacking = ['shot', 'flightShot', 'replay', 'result'].includes(current.phase);
+      const attacking = ['shot', 'flightShot', 'header', 'flightHeader', 'replay', 'result'].includes(current.phase);
       const target = goalkeeper ? new THREE.Vector3(0, 1.2, current.phase === 'keeperDistribution' || current.phase === 'flightDistribution' ? -20 : -37)
-        : attacking ? new THREE.Vector3(0, 1.2, Math.max(-45, current.ball.z - 10)) : new THREE.Vector3(0, 1, -10);
+        : current.phase === 'result' ? new THREE.Vector3(0, 1.05, director.athleteZ)
+          : attacking ? new THREE.Vector3(0, 1.2, Math.max(-45, current.ball.z - 10)) : new THREE.Vector3(0, 1, director.athleteZ - 18);
       if (!dragging.current) { if (goalkeeper) camera.position.lerp(new THREE.Vector3(0, current.phase === 'keeperRead' || current.phase === 'flightSave' ? 6 : 8, -54), .035);
-        else if (current.phase === 'intro') camera.position.lerp(new THREE.Vector3(3, 7, 16), .018);
+        else if (current.phase === 'intro') camera.position.lerp(new THREE.Vector3(3, 7, director.cameraZ), .018);
+        else if (current.phase === 'result') camera.position.lerp(new THREE.Vector3(1.8, 3.1, director.athleteZ + 5), .1);
         else if (attacking) camera.position.lerp(new THREE.Vector3(0, 6, Math.max(-32, current.ball.z + 17)), .055);
-        else camera.position.lerp(new THREE.Vector3(0, 7, 16), .03);
+        else camera.position.lerp(new THREE.Vector3(0, 7, director.cameraZ), .03);
         camera.lookAt(target); }
       const projected = (goalkeeper && current.phase === 'keeperRead' ? athlete.root.position.clone().add(new THREE.Vector3(0, 1, 0)) : ball.position.clone()).project(camera);
       const bounds = renderer.domElement.getBoundingClientRect();
@@ -143,26 +187,26 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
     return () => { cancelAnimationFrame(raf); observer.disconnect(); renderer.domElement.removeEventListener('webglcontextlost', contextLost); renderer.dispose(); renderer.domElement.remove(); scene.traverse((object) => { if (object instanceof THREE.Mesh) { object.geometry.dispose(); const materials = Array.isArray(object.material) ? object.material : [object.material]; for (const material of materials) { if (material instanceof THREE.MeshBasicMaterial && material.map) material.map.dispose(); material.dispose(); } } }); rendererRef.current = null; cameraRef.current = null; };
   }, [context, goalkeeper, quality]);
   const take = useCallback((input: Gesture) => { if (pausedRef.current) return; const next = beginGesture(state.current, input); if (next !== state.current) { persist(next); setMessage(next.phase === 'flightSave' ? 'Mergulho iniciado. Acompanhe o cruzamento.' : 'A bola está em jogo.'); } }, [persist]);
-  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => { if (pausedRef.current || !['pass', 'shot', 'keeperDistribution', 'keeperRead'].includes(state.current.phase)) return; const rect = event.currentTarget.getBoundingClientRect(); const x = event.clientX - rect.left, y = event.clientY - rect.top; const origin = ballScreen.current; if (!origin || Math.hypot(x - origin.x, y - origin.y) > Math.max(44, rect.width * .075)) { setMessage(state.current.phase === 'keeperRead' ? 'Comece o mergulho sobre seu goleiro.' : 'Comece o gesto sobre a bola.'); return; } dragging.current = true; event.currentTarget.setPointerCapture(event.pointerId); setGesture({ x, y, forcePct: 0, points: [{ x, y }] }); };
+  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => { if (pausedRef.current || !['pass', 'shot', 'header', 'keeperDistribution', 'keeperRead'].includes(state.current.phase)) return; const rect = event.currentTarget.getBoundingClientRect(); const x = event.clientX - rect.left, y = event.clientY - rect.top; const origin = ballScreen.current; if (!origin || Math.hypot(x - origin.x, y - origin.y) > Math.max(44, rect.width * .075)) { setMessage(state.current.phase === 'keeperRead' ? 'Comece o mergulho sobre seu goleiro.' : 'Comece o gesto sobre a bola.'); return; } dragging.current = true; event.currentTarget.setPointerCapture(event.pointerId); setGesture({ x, y, forcePct: 0, points: [{ x, y }] }); };
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => { if (!gesture) return; const rect = event.currentTarget.getBoundingClientRect(); const x = event.clientX - rect.left, y = event.clientY - rect.top; setGesture({ ...gesture, forcePct: Math.min(100, Math.round(Math.hypot(x - gesture.x, y - gesture.y) / (rect.height * .45) * 100)), points: [...gesture.points.slice(-12), { x, y }] }); };
   const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => { if (!gesture) return; const rect = event.currentTarget.getBoundingClientRect(); const endX = event.clientX - rect.left, endY = event.clientY - rect.top; const dx = endX - gesture.x, dy = endY - gesture.y; const middle = gesture.points[Math.floor(gesture.points.length / 2)] ?? { x: gesture.x, y: gesture.y }; const bend = middle.x - (gesture.x + endX) / 2; dragging.current = false; setGesture(null); if (Math.hypot(dx, dy) < 25 || !cameraRef.current) return; const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(endX / rect.width * 2 - 1, 1 - endY / rect.height * 2), cameraRef.current); const phase = state.current.phase; const planeZ = phase === 'pass' ? -12 : phase === 'keeperDistribution' ? -19 : phase === 'keeperRead' ? -46.7 : -48; const target = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -planeZ), new THREE.Vector3()); if (!target) return; take({ x: Math.max(-5, Math.min(5, goalkeeper ? -target.x : target.x)), force: Math.min(1, Math.hypot(dx, dy) / (rect.height * .45)), curve: Math.max(-1, Math.min(1, bend / rect.width * 7)) }); };
-  const start = () => { pausedRef.current = false; setPaused(false); persist({ ...state.current, phase: goalkeeper ? 'keeperDistribution' : 'pass' }); setMessage(goalkeeper ? 'Comece na bola e distribua ao companheiro. Depois observe o cruzamento e encaixe.' : 'Comece na bola e arraste até o companheiro. Depois finalize.'); };
+  const start = () => { pausedRef.current = false; setPaused(false); persist(startScene(state.current)); setMessage(goalkeeper ? 'Comece na bola e distribua ao companheiro. Depois observe o cruzamento e encaixe.' : director.template === 'cross-header' ? 'Acompanhe o cruzamento. Quando chegar à sua cabeça, escolha o canto.' : director.template === 'shot-block' ? 'Chute pela abertura entre o bloqueador e o goleiro.' : director.template === 'triangulation' ? 'Toque para o companheiro, receba a tabela e finalize.' : 'Comece na bola e arraste até o companheiro. Depois finalize.'); };
   const exit = () => onClose(state.current.phase === 'result' ? state.current.result : undefined);
-  useEffect(() => { const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { pausedRef.current = true; setPaused(true); } if (event.key === 'ArrowLeft') setAim((value) => Math.max(-4, value - .4)); if (event.key === 'ArrowRight') setAim((value) => Math.min(4, value + .4)); if (event.key === 'ArrowUp') setForce((value) => Math.min(1, value + .05)); if (event.key === 'ArrowDown') setForce((value) => Math.max(.2, value - .05)); if (event.key === ' ' && !pausedRef.current && ['pass', 'shot', 'keeperDistribution', 'keeperRead'].includes(state.current.phase)) { event.preventDefault(); take({ x: aim, force, curve }); } }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [aim, force, curve, take]);
-  const active = ['pass', 'shot', 'keeperDistribution', 'keeperRead'].includes(checkpoint.phase); const modifiers = sceneModifiers(context);
+  useEffect(() => { const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { pausedRef.current = true; setPaused(true); } if (event.key === 'ArrowLeft') setAim((value) => Math.max(-4, value - .4)); if (event.key === 'ArrowRight') setAim((value) => Math.min(4, value + .4)); if (event.key === 'ArrowUp') setForce((value) => Math.min(1, value + .05)); if (event.key === 'ArrowDown') setForce((value) => Math.max(.2, value - .05)); if (event.key === ' ' && !pausedRef.current && ['pass', 'shot', 'header', 'keeperDistribution', 'keeperRead'].includes(state.current.phase)) { event.preventDefault(); take({ x: aim, force, curve }); } }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [aim, force, curve, take]);
+  const active = ['pass', 'shot', 'header', 'keeperDistribution', 'keeperRead'].includes(checkpoint.phase); const modifiers = sceneModifiers(context);
   const attemptsAllowed = context.maxAttempts ?? 2;
   const isTrainingProof = context.momentId.startsWith('proof:');
   const instruction = goalkeeper
     ? checkpoint.phase === 'keeperRead' || checkpoint.phase === 'flightSave' ? 'Encaixe o cruzamento' : 'Distribua a bola'
-    : ['shot', 'flightShot'].includes(checkpoint.phase) ? 'Finalize a jogada' : 'Encontre o companheiro';
-  const actionLabel = checkpoint.phase === 'keeperDistribution' ? 'REPOR' : checkpoint.phase === 'keeperRead' ? 'MERGULHAR' : checkpoint.phase === 'pass' ? 'PASSAR' : 'CHUTAR';
-  const phaseLabel = checkpoint.phase === 'result' ? labels[checkpoint.result?.outcome ?? 'short'] : checkpoint.phase === 'keeperDistribution' ? 'REPOSIÇÃO' : checkpoint.phase === 'keeperRead' ? 'ENCAIXE' : checkpoint.phase === 'shot' ? 'CHUTE' : checkpoint.phase === 'pass' ? 'PASSE' : 'MOMENTO ESPECIAL';
+    : ['header', 'flightHeader'].includes(checkpoint.phase) ? 'Cabeceie o cruzamento' : ['shot', 'flightShot'].includes(checkpoint.phase) ? director.template === 'shot-block' ? 'Supere o bloqueio e finalize' : 'Finalize a jogada' : checkpoint.phase === 'flightReturn' ? 'Receba a tabela' : 'Encontre o companheiro';
+  const actionLabel = checkpoint.phase === 'keeperDistribution' ? 'REPOR' : checkpoint.phase === 'keeperRead' ? 'MERGULHAR' : checkpoint.phase === 'pass' ? 'PASSAR' : checkpoint.phase === 'header' ? 'CABECEAR' : 'CHUTAR';
+  const phaseLabel = checkpoint.phase === 'result' || checkpoint.phase === 'replay' ? labels[checkpoint.result?.outcome ?? 'short'] : checkpoint.phase === 'keeperDistribution' ? 'REPOSIÇÃO' : checkpoint.phase === 'keeperRead' ? 'ENCAIXE' : checkpoint.phase === 'shot' ? 'CHUTE' : checkpoint.phase === 'header' ? 'CABECEIO' : checkpoint.phase === 'pass' ? 'PASSE' : checkpoint.phase === 'flightReturn' ? 'TABELA' : checkpoint.phase === 'flightCross' ? 'CRUZAMENTO' : 'MOMENTO ESPECIAL';
   return <div className="special3d-overlay" role="dialog" aria-modal="true" aria-label="Prova técnica de momento especial 3D"><section className="special3d-shell">
-    <header><div><small>O REI · PROVA TÉCNICA 3D</small><h2>{context.avatar.name} · camisa {context.avatar.number}</h2><p>{context.minute}&apos; · Seu time {context.homeGoals} × {context.awayGoals} Rival · {['result', 'replay'].includes(checkpoint.phase) ? 'Lance encerrado' : instruction}</p></div><button onClick={exit} aria-label="Sair e manter checkpoint">Sair e salvar ×</button></header>
+    <header><div><small>{isTrainingProof ? 'O REI · PROVA TÉCNICA 3D' : context.momentId.startsWith('debut:') ? 'O REI · ESTREIA 3D' : 'O REI · MOMENTO DA CARREIRA 3D'}</small><h2>{context.avatar.name} · camisa {context.avatar.number}</h2><p>{context.minute}&apos; · Seu time {context.homeGoals} × {context.awayGoals} Rival · {['result', 'replay'].includes(checkpoint.phase) ? 'Lance encerrado' : instruction}</p></div><button onClick={exit} aria-label="Sair e manter checkpoint">Sair e salvar ×</button></header>
     <div className="special3d-stage" ref={canvas} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={() => { dragging.current = false; setGesture(null); pausedRef.current = true; setPaused(true); }}>
       {gesture && <svg className="special3d-preview" aria-hidden="true"><polyline points={gesture.points.map((point) => `${point.x},${point.y}`).join(' ')} fill="none" stroke="#e1b85f" strokeWidth="3" strokeDasharray="8 6" /><text x="12" y="28" fill="#fff" fontSize="18" fontWeight="700">Força {gesture.forcePct}%</text></svg>}
       {unsupported && <div className="special3d-fallback" role="alert">Este aparelho não oferece WebGL2. A jogada está preservada; use um navegador com aceleração gráfica para continuar.</div>}
-      {!unsupported && checkpoint.phase === 'intro' && <div className="special3d-intro"><b>O lance é seu.</b><p>{goalkeeper ? `Reponha a bola ao companheiro. Depois acompanhe o cruzamento e mergulhe para encaixar. Você tem ${attemptsAllowed} ${attemptsAllowed === 1 ? 'tentativa' : 'tentativas'}.` : `Observe o posicionamento. Passe e depois chute. Você tem ${attemptsAllowed} ${attemptsAllowed === 1 ? 'tentativa' : 'tentativas'}; nenhum resultado é decidido fora do campo.`}</p><button onClick={start}>ENTRAR EM CAMPO</button></div>}
+      {!unsupported && checkpoint.phase === 'intro' && <div className="special3d-intro"><b>O lance é seu.</b><p>{goalkeeper ? `Reponha a bola ao companheiro. Depois acompanhe o cruzamento e mergulhe para encaixar. Você tem ${attemptsAllowed} ${attemptsAllowed === 1 ? 'tentativa' : 'tentativas'}.` : director.template === 'cross-header' ? `Acompanhe a bola cruzada e cabeceie. Você tem até ${attemptsAllowed} ${attemptsAllowed === 1 ? 'tentativa' : 'tentativas'}; o gol depende do seu gesto.` : director.template === 'shot-block' ? `O bloqueador fecha a linha de chute. Mire e finalize em até ${attemptsAllowed} ${attemptsAllowed === 1 ? 'tentativa' : 'tentativas'}.` : director.template === 'triangulation' ? `Passe, receba a devolução e finalize. Você tem até ${attemptsAllowed} ${attemptsAllowed === 1 ? 'tentativa' : 'tentativas'}.` : `Observe o posicionamento. Passe e depois chute. Você tem ${attemptsAllowed} ${attemptsAllowed === 1 ? 'tentativa' : 'tentativas'}; nenhum resultado é decidido fora do campo.`}</p><button onClick={start}>ENTRAR EM CAMPO</button></div>}
       {!unsupported && paused && <div className="special3d-intro"><b>Jogo pausado</b><p>Sua tentativa está salva.</p><button onClick={() => { pausedRef.current = false; setPaused(false); }}>RETOMAR</button></div>}
     </div>
     <div className="special3d-hud"><strong>{phaseLabel}</strong><span>Tentativas {checkpoint.attemptsUsed}/{attemptsAllowed}</span><span>{fps} FPS</span><button onClick={() => { pausedRef.current = !pausedRef.current; setPaused(pausedRef.current); }}>{paused ? 'Retomar' : 'Pausar'}</button><button onClick={() => setQuality((value) => value === 'high' ? 'low' : 'high')}>Qualidade {quality === 'high' ? 'alta' : 'baixa'}</button></div>

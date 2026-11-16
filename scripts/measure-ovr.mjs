@@ -49,10 +49,12 @@ try {
     const average = values => values.reduce((sum, value) => sum + value, 0) / values.length;
     const normalPeak = average(normal[31]);
     const generationalPeak = average(generational[31]);
-    assert.ok(average(normal[23]) >= 72, `${position}: normal career must grow visibly by 23`);
-    assert.ok(normalPeak >= 86 && normalPeak <= 91, `${position}: normal peak should be attainable but not automatic`);
-    assert.ok(generationalPeak - normalPeak >= 2 && generationalPeak - normalPeak <= 6,
-      `${position}: generational advantage should stay meaningful without overwhelming the normal career`);
+    assert.ok(average(normal[23]) >= 76, `${position}: normal career must grow visibly by 23`);
+    assert.ok(normalPeak >= 88 && normalPeak <= 91, `${position}: normal peak should be attainable but not automatic`);
+    assert.ok(average(generational[23]) - average(normal[23]) >= 2,
+      `${position}: generational career must retain its early advantage`);
+    assert.ok(generationalPeak - normalPeak >= .5 && generationalPeak - normalPeak <= 4,
+      `${position}: generational advantage should taper without disappearing`);
     assert.ok(normal[31].filter(value => value === 99).length <= 6,
       `${position}: no more than 5% of varied normal careers should reach 99`);
   }

@@ -5,7 +5,7 @@ const server = await createServer({ configFile: false, server: { middlewareMode:
 try {
   const calendar = await server.ssrLoadModule('/game/calendar-fixtures.ts');
   const { createSeason, createCompetitionEdition, createCalendar, addEditionToCalendar, advanceCalendarToDate,
-    resolveCalendarFixture, clubEditionStatus, leagueTableFromEdition, scheduleExternalFixtures,
+    resolveCalendarFixture, clubEditionStatus, leagueTableFromEdition, scheduleExternalFixtures, scheduleWorldGroupStage,
     effectiveMatchStrength, participationForRole, simulateFixtureScore } = calendar;
 
   assert.equal(effectiveMatchStrength(70, 100, 50), 73, 'player contribution capped at +3');
@@ -88,6 +88,24 @@ try {
     start: '2029-06-01', end: '2029-07-31', seasonId: 'eu:2028',
     participants: Array.from({ length: 32 }, (_, i) => `club:${i}`) });
   assert.equal(clubWorld.participants.length, 32);
+  for (const entry of [world, clubWorld]) {
+    const year = entry.competitionId === 'wc' ? 2030 : 2029;
+    const staged = scheduleWorldGroupStage({ ...entry, start: `${year}-05-18`, end: `${year}-06-24` });
+    const groupGames = entry.competitionId === 'wc' ? 72 : 48;
+    assert.equal(staged.fixtures.length, groupGames, 'only group stage is known at draw');
+    assert.equal(staged.fixtures.filter((fixture) => fixture.phase === 'final').length, 0);
+    assert.equal(staged.winnerId, undefined);
+    const fieldStrength = Object.fromEntries(entry.participants.map((id, index) => [id, 83 - Math.floor(index / 8)]));
+    const season = createSeason(entry.seasonId, entry.competitionId === 'wc' ? 'calendar' : 'european',
+      entry.competitionId === 'wc' ? 2030 : 2028);
+    const completed = advanceCalendarToDate(createCalendar(season, season.startDate, [staged]), season.endDate, fieldStrength).calendar.editions[0];
+    assert.equal(completed.status, 'complete', 'world edition closes after its final');
+    assert.ok(completed.winnerId && completed.participants.includes(completed.winnerId));
+    assert.equal(completed.fixtures.filter((fixture) => fixture.phase === 'final').length, 1);
+    assert.equal(completed.fixtures.filter((fixture) => fixture.status === 'complete').length,
+      groupGames + (entry.competitionId === 'wc' ? 31 : 15));
+    assert.equal(Object.keys(completed.eliminated).length, entry.participants.length - 1);
+  }
 
   for (let seed = 0; seed < 1000; seed++) {
     const sample = createCompetitionEdition({ ...leagueInput, id: `bra-a:${seed}`, seed });

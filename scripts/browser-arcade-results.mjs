@@ -1,9 +1,11 @@
-import {chromium} from '../../work/o-rei-qa/node_modules/playwright/index.mjs';
+import {chromium} from 'playwright';
+import {createServer} from 'vite';
 import assert from 'node:assert/strict';
 const names=['Código da prancheta','Copos embaralhados','Marca vermelha','Labirinto','Jogo da Velha','Pareamento rápido','Quebra-cabeça','Mapa de pressão','Zona de ouro','Rastrear a bola','Duelo com o goleiro','A escolha da chuteira','Passe entre linhas'];
-const b=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
-try{const p=await b.newPage({viewport:{width:1280,height:800}});p.setDefaultTimeout(12000);const errors=[];p.on('pageerror',e=>errors.push(e.message));await p.goto('http://127.0.0.1:4186/');await p.getByRole('button',{name:'COMEÇAR CARREIRA',exact:false}).click();await p.getByRole('button',{name:'ASSINAR PRIMEIRO CONTRATO',exact:false}).click();await p.locator('.training-card').first().click();
-for(const name of names){await p.getByRole('button',{name:'TREINAR MINIJOGOS',exact:true}).click();await p.locator('.training-game').filter({hasText:name}).click();await p.getByRole('button',{name:'COMEÇAR',exact:true}).click();const active=p.locator('.arena-play');
+const server=await createServer({configFile:'vite.local.config.ts',server:{host:'127.0.0.1',port:4197,strictPort:true}});await server.listen();
+let b;
+try{b=await chromium.launch({channel:'chrome',headless:true});for(const viewport of [{width:1280,height:800},{width:390,height:700}]){const p=await b.newPage({viewport,isMobile:viewport.width<500,hasTouch:viewport.width<500});p.setDefaultTimeout(12000);const errors=[];p.on('pageerror',e=>errors.push(e.message));await p.goto('http://127.0.0.1:4197/?laboratorio=1');
+for(const name of names){await p.locator('.training-game').filter({hasText:name}).click();await p.getByRole('button',{name:'COMEÇAR',exact:true}).click();const active=p.locator('.arena-play');
 if(name==='Código da prancheta'){await p.getByRole('button',{name:'REVELAR CÓDIGO'}).click();await p.locator('.arena-grid button:not(:disabled)').first().waitFor();for(let i=0;i<5;i++)await p.keyboard.press('9')}
 else if(name==='Copos embaralhados'){await p.locator('.arena-cups button:not(:disabled)').first().waitFor({timeout:16000});await p.locator('.arena-cups button:not(:disabled)').first().click()}
 else if(name==='Marca vermelha'||name==='Zona de ouro')await p.getByRole('button',{name:/PARAR/}).click();
@@ -16,4 +18,4 @@ else if(name==='Rastrear a bola'){await p.locator('.arena-track-players button:n
 else if(name==='Duelo com o goleiro')await p.getByRole('button',{name:'Chutar esquerda'}).click();
 else if(name==='A escolha da chuteira'){await p.getByRole('button',{name:'Chuteira 1',exact:true}).click();await p.getByRole('button',{name:'FICAR COM A MINHA'}).click()}
 else if(name==='Passe entre linhas'){for(let i=0;i<3&&await active.count();i++){await p.getByRole('button',{name:/SOLTAR PASSE/}).click();await p.waitForTimeout(100)}}
-await p.locator('.arena-result').waitFor({timeout:18000});assert.ok(!/0 erros/.test(await p.locator('.arena-result').innerText()));console.log(name+' OK');await p.getByRole('button',{name:'Voltar ×'}).click()}assert.deepEqual(errors,[])}finally{await b.close()}
+await p.locator('.arena-result').waitFor({timeout:18000});assert.ok(!/0 erros/.test(await p.locator('.arena-result').innerText()));console.log(viewport.width+'px: '+name+' result OK');await p.getByRole('button',{name:'Voltar ×'}).click()}assert.deepEqual(errors,[]);await p.close()}}finally{await b?.close();await server.close()}

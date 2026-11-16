@@ -29,7 +29,7 @@ type WorldResolution = {
   champion: boolean;
 };
 
-function scored(outcome: "won" | "drawn" | "lost", seed: string) {
+export function decisionScore(outcome: "won" | "drawn" | "lost", seed: string): [number, number] {
   const variation = tournamentRoll(seed) >= .5;
   if (outcome === "won") return variation ? [2, 1] : [1, 0];
   if (outcome === "drawn") return variation ? [1, 1] : [0, 0];
@@ -60,10 +60,14 @@ export function resolveWorldMatch(campaign: CampaignResult, final: CupFinal, won
   const index = final.campaignMatchIndex ?? 0;
   const group = final.worldStage === "group" || index < 3;
   const penalties = final.attempt === "penalties";
+  const rescuedToPenalties = !group && !penalties && !won && final.rescueAvailable;
   const outcome: "won" | "drawn" | "lost" = won ? "won" : group && final.rescueAvailable ? "drawn" : "lost";
-  const [playerGoals, opponentGoals] = scored(outcome, `${campaign.id}:${index}:${penalties ? "pen" : "normal"}`);
+  const [playerGoals, opponentGoals] = penalties
+    ? [campaign.matches[index]?.playerGoals ?? 0, campaign.matches[index]?.opponentGoals ?? 0]
+    : decisionScore(rescuedToPenalties ? 'drawn' : outcome, `${campaign.id}:${index}:normal`);
   const matches = campaign.matches.map((match, matchIndex) => matchIndex === index
-    ? { ...match, result: outcome, playerGoals, opponentGoals, penaltyShootout: penalties ? (won ? "won" as const : "lost" as const) : match.penaltyShootout }
+    ? { ...match, result: rescuedToPenalties ? 'drawn' as const : outcome, playerGoals, opponentGoals,
+        penaltyShootout: rescuedToPenalties ? 'pending' as const : penalties ? (won ? "won" as const : "lost" as const) : match.penaltyShootout }
     : match);
   let groupTable = campaign.groupTable;
   let continueCampaign = false;
@@ -71,7 +75,10 @@ export function resolveWorldMatch(campaign: CampaignResult, final: CupFinal, won
   let status = campaign.status;
   let phase = campaign.phase;
 
-  if (group) {
+  if (rescuedToPenalties) {
+    continueCampaign = true;
+    phase = `${campaign.matches[index]?.phase ?? campaign.phase} · pênaltis`;
+  } else if (group) {
     groupTable = rankGroup({ ...campaign, matches });
     if (index < 2) continueCampaign = true;
     else {
@@ -93,5 +100,5 @@ export function resolveWorldMatch(campaign: CampaignResult, final: CupFinal, won
     phase = `Eliminado · ${campaign.matches[index]?.phase ?? campaign.phase}`;
   }
 
-  return { campaign: { ...campaign, matches, groupTable, status, phase, title: champion ? campaign.competitionName : campaign.title }, outcome, continueCampaign, champion };
+  return { campaign: { ...campaign, matches, groupTable, status, phase, title: champion ? campaign.competitionName : campaign.title }, outcome: rescuedToPenalties ? 'penalties' : outcome, continueCampaign, champion };
 }

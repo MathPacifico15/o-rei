@@ -45,8 +45,6 @@ export function planChild(life: FamilyLife, input: { actionId: string; careerSee
   parseDate(input.date);
   if (!input.actionId || !input.playerId || life.processedActionIds.includes(input.actionId)) throw new Error('Planejamento duplicado ou inválido');
   if (input.playerAge < 18 || (input.partnerId && (input.partnerAge ?? 0) < 18)) throw new Error('Planejamento requer responsáveis adultos');
-  if (life.children.length + life.plans.filter((plan) => plan.status === 'pending').length >= 4)
-    throw new Error('As cenas de família desta versão atendem até quatro crianças');
   const months = input.kind === 'gestation' ? 9
     : 6 + calendarSeed(input.careerSeed, input.seasonId, 'adoption-duration', input.actionId, 0) % 7;
   const id = `family-plan:${input.actionId}`;
@@ -85,6 +83,17 @@ export function recordChildMemory(life: FamilyLife, input: { actionId: string; c
 export function familyMonthlyCost(life: FamilyLife, monthlySalary: number): number {
   if (!Number.isFinite(monthlySalary) || monthlySalary < 0) throw new Error('Salário inválido');
   return Math.round(Math.min(monthlySalary * .15, monthlySalary * .02 * life.children.length));
+}
+export function familyRecurringCosts(life: FamilyLife, monthlySalary: number, onDate: string) {
+  parseDate(onDate);
+  const children = life.children.filter((child) => child.born <= onDate);
+  const total = familyMonthlyCost({ ...life, children }, monthlySalary);
+  const base = children.length ? Math.floor(total / children.length) : 0;
+  const remainder = total - base * children.length;
+  return children.map((child, index) => ({
+    id: `family:child:${child.id}:${child.residence}`,
+    amount: base + (index < remainder ? 1 : 0), active: true,
+  }));
 }
 export function familyLegacy(life: FamilyLife): { children: FamilyChild[]; pending: FamilyPlan[] } {
   return { children: life.children, pending: life.plans.filter((plan) => plan.status === 'pending') };

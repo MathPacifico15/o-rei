@@ -3,6 +3,10 @@ import type { CareerState, CupFinal, Position } from './types';
 
 export type PlayStyle = 'skill' | 'luck' | 'mixed';
 export const playStyleLabels: Record<PlayStyle, string> = { skill: 'Habilidade', luck: 'Intuição', mixed: 'Misto' };
+/** Old saves may resume with one of these pre-minigame final briefings. The saved choice never decides the score. */
+export function isLegacyFinalBriefing(eventId: string): boolean {
+ return /^(?:ataque-final-(?:penalti|contra-ataque|bola-viva)|meio-final-(?:falta|passe|escanteio)|gol-final-(?:penalti|cruzamento|rebote))$/.test(eventId);
+}
 export function decisionAttemptKey(seed: number, season: number, final?: CupFinal) {
  const base = [seed, season, final?.competitionId, final?.campaignMatchIndex ?? 0];
  return (final?.attempt === 'penalties' ? [...base, 'penalties', final.decisionId ?? ''] : base).join(':');

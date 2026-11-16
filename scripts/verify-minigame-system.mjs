@@ -166,6 +166,8 @@ try {
   let failed=passAttempt(passAttempt(game.createRound('throughPass',33),false),false);
   check(failed.done&&!failed.won&&failed.matched.length===2,'Dois erros encerram quando não há mais como alcançar dois gols');
   const selection=await vite.ssrLoadModule('/game/decision-selection.ts');
+  check(selection.isLegacyFinalBriefing('ataque-final-penalti') && selection.isLegacyFinalBriefing('gol-final-rebote')
+    && !selection.isLegacyFinalBriefing('evento-imprensa'), 'Briefings antigos continuam jogáveis sem escolha manual da taça');
   check(selection.decisionAttemptKey(7,2026,{competitionId:'wc',campaignMatchIndex:3,attempt:'regulation'})==='7:2026:wc:3','Chave de tentativa regular preserva saves legados');
   const regulationKey=selection.decisionAttemptKey(7,2026,{competitionId:'wc',campaignMatchIndex:3,attempt:'regulation'});
   const penaltyKey=selection.decisionAttemptKey(7,2026,{competitionId:'wc',campaignMatchIndex:3,attempt:'penalties',decisionId:'wc:3:penalties'});

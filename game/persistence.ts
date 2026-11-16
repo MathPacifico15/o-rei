@@ -1,9 +1,11 @@
 import type { CareerState, CareerEvent, SeasonResult } from './types';
 import type { MiniGameDefinition } from './minigames';
 import { z } from 'zod';
+import { gzipSync, gunzipSync, strFromU8, strToU8 } from 'fflate';
 import { assertCareerVNext, migrateLegacyCareer, reduceCareerVNext, type CareerVNext, type VNextCommand } from './vnext';
 import { parseAvatarIdentity, validateAthleteName } from './avatar';
 import { parseTrialState, parseYouthRecord } from './onboarding';
+import { countries } from './countries';
 
 const finite=z.number().finite();
 const quality=z.number().int().min(0).max(100);
@@ -90,8 +92,10 @@ const datedSeasonSchema=z.object({version:z.literal(1),calendar:z.object({season
   }
   for(const [fixtureId,appearance] of Object.entries(dated.fixtureAppearances??{})){
     const fixture=dated.calendar.editions.flatMap((edition)=>edition.fixtures).find((item)=>item.id===fixtureId);
-    if(!fixture||!dated.clubStints.some((stint)=>stint.clubId===appearance.clubId
-      && fixture.date>=stint.start&&(!stint.end||fixture.date<stint.end))
+    const nationalFixture=dated.calendar.editions.some((edition)=>edition.competitionId==='wc'
+      && edition.fixtures.some((item)=>item.id===fixtureId) && appearance.clubId.startsWith('national-'));
+    if(!fixture||(!nationalFixture&&!dated.clubStints.some((stint)=>stint.clubId===appearance.clubId
+      && fixture.date>=stint.start&&(!stint.end||fixture.date<stint.end)))
       ||fixture.homeId!==appearance.clubId&&fixture.awayId!==appearance.clubId)
       ctx.addIssue({code:'custom',message:'Participação não pertence à partida'});
   }
@@ -143,8 +147,22 @@ function translateCompetitionLabels(value:unknown,key=''):unknown {
   }
   return value;
 }
+const COMPRESSED_BACKUP_PREFIX = 'o-rei-backup:gzip:1:';
+function compressedBackup(raw: string): string {
+  const bytes = gzipSync(strToU8(raw));
+  let binary = '';
+  for (let index = 0; index < bytes.length; index += 8192) binary += String.fromCharCode(...bytes.subarray(index, index + 8192));
+  return `${COMPRESSED_BACKUP_PREFIX}${btoa(binary)}`;
+}
+function backupPayload(raw: string): string {
+  if (!raw.startsWith(COMPRESSED_BACKUP_PREFIX)) return raw;
+  const binary = atob(raw.slice(COMPRESSED_BACKUP_PREFIX.length));
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+  return strFromU8(gunzipSync(bytes));
+}
 export function decodeSave(raw: string): SaveEnvelope {
-  const parsed = JSON.parse(raw);
+  const parsed = JSON.parse(backupPayload(raw));
   const career = parsed.version === 8 ? parsed.career : parsed;
   if (!careerSchema.safeParse(career).success || ![6, 7, 8].includes(career?.saveVersion) || !['GOL','MEI','ATA'].includes(career?.player?.position)
     || !Array.isArray(career.history) || !career.contract || !career.shop
@@ -172,6 +190,12 @@ export function decodeSave(raw: string): SaveEnvelope {
   }
   if (career.datedSeason) {
     const dated = career.datedSeason;
+    const nationalId=`national-${countries.find((country)=>country.name===career.player.nationality)?.code??'PLAYER'}`;
+    if(Object.values(dated.fixtureAppearances??{}).some((value)=>{
+      const clubId=(value as {clubId?:unknown})?.clubId;
+      return typeof clubId==='string'&&clubId.startsWith('national-')&&clubId!==nationalId;
+    }))
+      throw new Error('Participação da seleção não pertence ao atleta.');
     const birthdayCount = dated.monthly.processedMonths.filter((month:string)=>month.slice(5)===dated.birthday.slice(0,2)).length;
     if (dated.calendar.season.id !== `season:${career.season}` || career.balance !== dated.monthly.wallet
       || (career.lastCalendarDate && career.lastCalendarDate >= dated.calendar.currentDate)
@@ -199,17 +223,37 @@ export function decodeSave(raw: string): SaveEnvelope {
 }
 export function readSave(storage: Pick<Storage,'getItem'>): { save?: SaveEnvelope; warning?: string } {
   const raw = storage.getItem(SAVE_KEY);
-  if (!raw) return {};
-  try { return { save: decodeSave(raw) }; } catch {
-    const backup = storage.getItem(BACKUP_KEY);
-    if (backup) try { return { save: decodeSave(backup), warning: 'Backup recuperado. O save danificado continua preservado até você salvar novamente.' }; } catch { /* Keep both originals. */ }
-    return { warning: 'Não foi possível abrir a carreira. Seus dados foram preservados. Importe um backup válido.' };
+  if (raw) try { return { save: decodeSave(raw) }; } catch { /* Keep the original intact. */ }
+  const backup = storage.getItem(BACKUP_KEY);
+  if (backup) try { return { save: decodeSave(backup), warning: 'Backup recuperado. O save danificado continua preservado até você salvar novamente.' }; } catch { /* Keep both originals. */ }
+  // A migrated vNext checkpoint may be the only surviving copy of an old career.
+  // Never substitute its embedded legacy snapshot after vNext commands changed it.
+  for (const key of [VNEXT_SAVE_KEY, VNEXT_BACKUP_KEY]) {
+    const checkpoint = storage.getItem(key);
+    if (!checkpoint) continue;
+    try {
+      const next = decodeVNext(checkpoint);
+      if (!next.legacy || next.processedCommandIds.length) continue;
+      const save = decodeSave(JSON.stringify({ version: 8, career: next.legacy.career, flow: next.legacy.flow }));
+      return { save, warning: 'Carreira recuperada do checkpoint vNext. Exporte um backup antes de continuar.' };
+    } catch { /* An invalid checkpoint is preserved for diagnostic export. */ }
   }
+  if (!raw && !backup && !storage.getItem(VNEXT_SAVE_KEY) && !storage.getItem(VNEXT_BACKUP_KEY)) return {};
+  return { warning: 'Não foi possível abrir a carreira. Seus dados foram preservados. Importe um backup válido.' };
 }
 export function writeSave(storage: Pick<Storage,'getItem'|'setItem'>, save: SaveEnvelope) {
   const next = JSON.stringify(save); decodeSave(next);
   const old = storage.getItem(SAVE_KEY);
-  if (old && old !== next) { try { decodeSave(old); storage.setItem(BACKUP_KEY, old); } catch { storage.setItem('o-rei-career:damaged', old); } }
+  if (old && old !== next) {
+    let validOld = true;
+    try { decodeSave(old); }
+    catch {
+      validOld = false;
+      // Do not replace the only damaged original until its exact bytes are safe.
+      storage.setItem('o-rei-career:damaged', old);
+    }
+    if (validOld) storage.setItem(BACKUP_KEY, old.length > 100_000 ? compressedBackup(old) : old);
+  }
   storage.setItem(SAVE_KEY, next);
 }
 
@@ -254,7 +298,8 @@ export function readVNext(storage: Pick<Storage, 'getItem'>): { career?: CareerV
   const legacyRead = readSave(storage);
   if (legacyRead.save) try {
     const original = storage.getItem(legacyRead.warning ? BACKUP_KEY : SAVE_KEY);
-    const parsedOriginal = original ? JSON.parse(original) : undefined;
+    // A large previous v8/v7 save may be kept as a compressed backup.
+    const parsedOriginal = original ? JSON.parse(backupPayload(original)) : undefined;
     const sourceVersion = parsedOriginal?.version === 8 ? 8 : parsedOriginal?.saveVersion ?? 8;
     const save = legacyRead.save;
     return { career: migrateLegacyCareer(save.career, save.flow, sourceVersion), source: 'legacy' };

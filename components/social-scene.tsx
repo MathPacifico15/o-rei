@@ -1,21 +1,23 @@
 import { useState } from 'react';
 import type { CareerEvent, CareerState } from '@/game/types';
-import { ensureSocialLife, socialClue, type SocialPerson } from '@/game/social-life';
-import { createRelationshipState, relationshipActions, type RelationshipAction } from '@/game/relationships';
+import { ensureSocialLife, socialClue, socialScenePlan, type SocialPerson } from '@/game/social-life';
+import { ageOnDate, createRelationshipState, relationshipActions, type RelationshipAction } from '@/game/relationships';
 import type { FamilyPlan } from '@/game/family-life';
 
 export function SocialScene({ career, event, onChoose }: { career: CareerState; event: CareerEvent;
   onChoose: (index: number, answer: SocialPerson['preference'] | 'solo', relationshipAction?: RelationshipAction,
-    familyKind?: FamilyPlan['kind']) => void }) {
+    familyKind?: FamilyPlan['kind'], personId?: string) => void }) {
   const dated = career.datedSeason;
   const planned = dated?.eventPlan.find((item) => item.id === event.id);
   const life = ensureSocialLife(career.socialLife, career.seed, dated?.calendar.season.id ?? `season:${career.season}`, planned?.date ?? `${career.season}-04-30`);
-  const person = life.people[0];
+  const [personId, setPersonId] = useState(life.people[0]?.id ?? '');
+  const person = life.people.find((item) => item.id === personId) ?? life.people[0];
   const [answer, setAnswer] = useState<SocialPerson['preference'] | null>(null);
   const [choice, setChoice] = useState(0);
   const [relationshipAction, setRelationshipAction] = useState<RelationshipAction | ''>('');
   const [familyKind, setFamilyKind] = useState<FamilyPlan['kind'] | ''>('');
   if (!person) return null;
+  const plan = socialScenePlan(career.seed, dated?.calendar.season.id ?? `season:${career.season}`, event.id);
   const options: Array<{ id: SocialPerson['preference']; text: string }> = [
     { id: 'conversa', text: 'Puxar uma conversa tranquila' },
     { id: 'futebol', text: 'Falar da partida de bairro' },
@@ -24,12 +26,18 @@ export function SocialScene({ career, event, onChoose }: { career: CareerState; 
   const date = planned?.date ?? `${career.season}-04-30`;
   const playerBorn = `${Number(date.slice(0, 4))-career.player.age}-01-01`;
   const relationshipOptions = relationshipActions(life.relationships ?? createRelationshipState(), person, date, playerBorn);
-  const adult = career.player.age >= 18 && Number(date.slice(0,4))-Number(person.born.slice(0,4)) >= 18;
+  const adult = career.player.age >= 18 && ageOnDate(person.born, date) >= 18;
   return <section className="inline-event" aria-label="Cena social jogável">
-    <small>VIDA · ENCONTRO</small><h3>{person.givenName} {person.surname}</h3>
+    <small>VIDA · {plan.kind.toUpperCase()}</small><h3>{plan.title}</h3>
+    <p>{plan.setup}</p>
+    <label htmlFor={`social-person-${event.id}`}>Com quem passar a folga?</label>
+    <select id={`social-person-${event.id}`} value={person.id} onChange={(e) => { setPersonId(e.target.value); setAnswer(null); setRelationshipAction(''); setFamilyKind(''); }}>
+      {life.people.map((entry) => <option key={entry.id} value={entry.id}>{entry.givenName} {entry.surname}</option>)}
+    </select>
+    <h4>{person.givenName} {person.surname}</h4>
     <p>{person.occupation} · {socialClue(person.preference)}</p>
     <p>{event.copy}</p>
-    {choice !== 2 && <fieldset><legend>Escolha um assunto a partir da pista</legend>
+    {choice !== 2 && <fieldset><legend>{plan.prompt}</legend>
       {options.map((option) => <button type="button" key={option.id} aria-pressed={answer === option.id}
         onClick={() => setAnswer(option.id)}>{option.text}</button>)}
     </fieldset>}
@@ -51,6 +59,6 @@ export function SocialScene({ career, event, onChoose }: { career: CareerState; 
       </select></>}</>}
     <button type="button" disabled={choice !== 2 && !answer} onClick={() =>
       onChoose(choice, choice === 2 ? 'solo' : answer!, choice === 2 ? undefined : relationshipAction || undefined,
-        choice === 2 ? undefined : familyKind || undefined)}>Concluir cena</button>
+        choice === 2 ? undefined : familyKind || undefined, person.id)}>Concluir cena</button>
   </section>;
 }

@@ -13,7 +13,7 @@ A fórmula de OVR por posição e as cartas permanecem iguais. O ajuste modifica
 
 | Modo | OVR médio aos 23 | OVR médio aos 31 | Antes, aos 31 |
 | --- | ---: | ---: | ---: |
-| Normal (três posições) | 73–75 | 88 | 81–83 |
-| Craque Geracional (três posições) | 80–81 | 91 | 94 |
+| Normal (três posições) | 76,6–78,1 | 89,3–89,5 | cerca de 88 |
+| Craque Geracional (três posições) | 79,8–80,4 | 90,6–90,8 | 91,2–91,4 |
 
-O teste também mantém uma trajetória excepcional normal que consegue chegar a 99 e verifica que, nas trajetórias normais variadas, no máximo 5% atingem esse OVR. O resultado depende de cartas, minutos, nota e títulos; não há sorteio direto de OVR.
+O teste também mantém uma trajetória excepcional normal que consegue chegar a 99. Em 200 carreiras normais variadas, uma chegou a 99 (0,5%), abaixo do limite de 5%. O resultado depende de cartas, minutos, nota e títulos; não há sorteio direto de OVR.

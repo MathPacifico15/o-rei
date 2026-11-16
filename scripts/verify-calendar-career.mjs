@@ -5,12 +5,24 @@ const vite = await createServer({ root: process.cwd(), configFile: false, server
 try {
   const { clubs, competitions } = await vite.ssrLoadModule('/game/catalog.ts');
   const { baseAttributes, computeOvr, simulateSeason } = await vite.ssrLoadModule('/game/engine.ts');
-  const { enterDatedSeason, advanceCareerCalendar, resolveCalendarCareerEvent, resolveCareerCalendarFinal, calendarLeagueTables, calendarCampaigns, calendarPlayerPerformance, transferWithinCalendar } = await vite.ssrLoadModule('/game/calendar-career.ts');
+  const { enterDatedSeason, advanceCareerCalendar, resolveCalendarCareerEvent, resolveCareerCalendarFinal, resolveCareerCalendarSpecialFinal, calendarLeagueTables, calendarCampaigns, calendarPlayerPerformance, transferWithinCalendar } = await vite.ssrLoadModule('/game/calendar-career.ts');
   const { decodeSave } = await vite.ssrLoadModule('/game/persistence.ts');
   const { ensureSocialLife } = await vite.ssrLoadModule('/game/social-life.ts');
   const answerFor = (state, eventId) => {
     const plan = state.datedSeason.eventPlan.find((item) => item.id === eventId);
     return plan?.kind === 'social' ? ensureSocialLife(state.socialLife, state.seed, state.datedSeason.calendar.season.id, plan.date).people[0].preference : undefined;
+  };
+  const resolvePlayable = (state, fixture, won) => {
+    const moment = state.datedSeason?.pendingMoment;
+    if (moment?.mode !== 'special3d') return resolveCareerCalendarFinal(state, fixture.id, won);
+    const outcome = won ? state.player.position === 'GOL' ? 'keeperCatch' : 'goal'
+      : state.player.position === 'GOL' ? 'keeperMiss' : 'wide';
+    const result = { version: 1, momentId: moment.id, fixtureId: fixture.id, attemptsUsed: 1,
+      actionResults: [outcome], scoreDelta: { home: outcome === 'goal' ? 1 : 0, away: 0 }, outcome,
+      completedAt: `${fixture.date}T23:59:00.000Z`, ...(outcome === 'goal' ? { scorerId: state.player.id } : {}) };
+    assert.throws(() => resolveCareerCalendarFinal(state, fixture.id, won), /cena 3D/);
+    assert.throws(() => resolveCareerCalendarSpecialFinal(state, { ...result, attemptsUsed: 3 }), /inválido/);
+    return resolveCareerCalendarSpecialFinal(state, result);
   };
   const makeState = (clubId, seed) => {
     const club = clubs.find((entry) => entry.id === clubId);
@@ -45,7 +57,7 @@ try {
         assert.equal(state.datedSeason.pendingMoment?.fixtureId, next.pendingFixture.id, 'moment saved before gesture');
         const again = advanceCareerCalendar(state, commandId);
         assert.equal(again.state.datedSeason.pendingFixtureId, next.pendingFixture.id, 'reload retains decision');
-        state = resolveCareerCalendarFinal(state, next.pendingFixture.id, winFinal);
+        state = resolvePlayable(state, next.pendingFixture, winFinal);
         const result = state.datedSeason.momentResults.at(-1);
         const playedFixture = state.datedSeason.calendar.editions.flatMap((edition) => edition.fixtures)
           .find((fixture) => fixture.id === next.pendingFixture.id);
@@ -104,7 +116,7 @@ try {
   while (!moved.datedSeason.monthly.processedMonths.includes('2026-06') && transferSteps++ < 20) {
     const step = advanceCareerCalendar(moved, `before-transfer:${transferSteps}`);
     moved = step.state;
-    if (step.pendingFixture) moved = resolveCareerCalendarFinal(moved, step.pendingFixture.id, true);
+    if (step.pendingFixture) moved = resolvePlayable(moved, step.pendingFixture, true);
     if (step.pendingEvent) moved = resolveCalendarCareerEvent(moved, step.pendingEvent.id, 0, answerFor(moved, step.pendingEvent.id));
   }
   assert.ok(moved.datedSeason.monthly.processedMonths.includes('2026-06'), 'June finished before transfer');
@@ -127,7 +139,7 @@ try {
   while (!movedDone && transferSteps++ < 40) {
     const step = advanceCareerCalendar(moved, `after-transfer:${transferSteps}`);
     moved = step.state;
-    if (step.pendingFixture) moved = resolveCareerCalendarFinal(moved, step.pendingFixture.id, false);
+    if (step.pendingFixture) moved = resolvePlayable(moved, step.pendingFixture, false);
     if (step.pendingEvent) moved = resolveCalendarCareerEvent(moved, step.pendingEvent.id, 0, answerFor(moved, step.pendingEvent.id));
     movedDone = step.finished;
   }
@@ -186,7 +198,7 @@ try {
   while (!shortDone && shortSteps++ < 15) {
     const step = advanceCareerCalendar(brazilToEuro, `short:${shortSteps}`);
     brazilToEuro = step.state;
-    if (step.pendingFixture) brazilToEuro = resolveCareerCalendarFinal(brazilToEuro, step.pendingFixture.id, false);
+    if (step.pendingFixture) brazilToEuro = resolvePlayable(brazilToEuro, step.pendingFixture, false);
     if (step.pendingEvent) brazilToEuro = resolveCalendarCareerEvent(brazilToEuro, step.pendingEvent.id, 0, answerFor(brazilToEuro, step.pendingEvent.id));
     shortDone = step.finished;
   }
@@ -201,5 +213,75 @@ try {
     ...calendarPlayerPerformance(brazilToEuro.datedSeason, brazilToEuro) };
   assert.equal(simulateSeason(brazilToEuro, shortSnapshot).state.player.age, 24,
     'partial European season does not add a fictional birthday');
+  const { planChild, arriveChild } = await vite.ssrLoadModule('/game/family-life.ts');
+  const { emptyFamilyLife } = await vite.ssrLoadModule('/game/family-life.ts');
+  const familyPlan = planChild(emptyFamilyLife(), { actionId: 'family:scheduled', careerSeed: 104,
+    seasonId: 'season:2025', date: '2025-04-15', kind: 'gestation', playerId: 'calendar-player:104',
+    playerAge: 23, partnerId: 'npc:104:friend', partnerAge: 24 });
+  let familyCareer = enterDatedSeason({ ...makeState(clubs.find((club) => club.name === 'Chapecoense').id, 104),
+    socialLife: { version: 1, people: [], resolvedEventIds: [], family: familyPlan } });
+  let familyArrival;
+  for (let index = 0; index < 12; index++) {
+    const step = advanceCareerCalendar(familyCareer, `family:advance:${index}`);
+    familyCareer = step.state;
+    if (step.pendingFixture) familyCareer = resolvePlayable(familyCareer, step.pendingFixture, false);
+    if (step.pendingFamilyPlanId) { familyArrival = step.pendingFamilyPlanId; break; }
+  }
+  assert.equal(familyArrival, familyPlan.plans[0].id, 'arrival pauses the calendar');
+  assert.equal(familyCareer.datedSeason.calendar.currentDate, '2026-01-15', 'arrival happens on its civil date');
+  assert.equal(familyCareer.datedSeason.monthly.processedMonths.includes('2026-01'), false,
+    'birth precedes the monthly close');
+  const arrivedFamily = arriveChild(familyCareer.socialLife.family, { actionId: 'arrival:scheduled',
+    planId: familyArrival, date: '2026-01-15', name: 'Lia' });
+  familyCareer = { ...familyCareer, socialLife: { ...familyCareer.socialLife, family: arrivedFamily } };
+  assert.equal(decodeSave(JSON.stringify({ version: 8, career: familyCareer })).career.socialLife.family.children.length, 1);
+  const { createCompetitionEdition } = await vite.ssrLoadModule('/game/calendar-fixtures.ts');
+  const { createMatchMoment } = await vite.ssrLoadModule('/game/match-moments.ts');
+  const flamengo = clubs.find((club) => club.name === 'Flamengo');
+  const river = clubs.find((club) => club.name === 'River Plate');
+  assert.ok(flamengo && river);
+  for (const position of ['ATA', 'GOL']) {
+    const seed = position === 'ATA' ? 411 : 412;
+    let special = enterDatedSeason({ ...makeState(flamengo.id, seed),
+      player: { ...makeState(flamengo.id, seed).player, position } });
+    const editionBase = createCompetitionEdition({ id: `edition:lib:special:${position}`,
+      competitionId: 'lib', seasonId: special.datedSeason.calendar.season.id,
+      start: '2026-05-20', end: '2026-05-24', participants: [flamengo.id, river.id],
+      format: 'knockout', seed, tiePolicy: 'extraTimeAndPenalties',
+      qualification: { status: 'confirmed', source: 'final elegível' } });
+    const awayFixture = { ...editionBase.fixtures[0], homeId: river.id, awayId: flamengo.id };
+    const edition = { ...editionBase, fixtures: [awayFixture] };
+    const moment = createMatchMoment({ fixture: awayFixture, edition, careerSeed: seed,
+      playerId: special.player.id, playerClubId: flamengo.id, position,
+      effectiveAttributesSnapshot: { ...special.player.attributes }, strengths: { [flamengo.id]: 78, [river.id]: 76 },
+      minute: 90, score: { home: 0, away: 0 }, objective: position === 'GOL' ? 'protectLead' : 'scoreToWin',
+      mode: 'special3d' });
+    special = { ...special, datedSeason: { ...special.datedSeason,
+      calendar: { ...special.datedSeason.calendar, currentDate: awayFixture.date,
+        editions: [...special.datedSeason.calendar.editions, edition] },
+      pendingFixtureId: awayFixture.id, pendingMoment: moment,
+      fixtureAppearances: { [awayFixture.id]: { clubId: flamengo.id, played: true, role: 'titular',
+        expectedMinutes: 72, injured: false } } } };
+    const reloadedPending = decodeSave(JSON.stringify({ version: 8, career: special })).career;
+    const outcome = position === 'GOL' ? 'keeperCatch' : 'goal';
+    const sceneResult = { version: 1, momentId: moment.id, fixtureId: awayFixture.id, attemptsUsed: 1,
+      actionResults: [outcome], outcome, scoreDelta: { home: position === 'ATA' ? 1 : 0, away: 0 },
+      ...(position === 'ATA' ? { scorerId: special.player.id } : {}),
+      completedAt: `${awayFixture.date}T23:59:00.000Z` };
+    assert.throws(() => resolveCareerCalendarSpecialFinal(reloadedPending,
+      { ...sceneResult, scoreDelta: { home: 2, away: 0 } }), /inválido/);
+    const settled = resolveCareerCalendarSpecialFinal(reloadedPending, sceneResult);
+    const result = settled.datedSeason.momentResults.at(-1);
+    const fixture = settled.datedSeason.calendar.editions.find((item) => item.id === edition.id).fixtures[0];
+    assert.equal(result.scoreDelta.home, 0, `${position}: player away cannot score for host`);
+    assert.equal(result.scoreDelta.away, position === 'ATA' ? 1 : 0);
+    assert.equal(result.playerStats.goals, position === 'ATA' ? 1 : 0);
+    assert.equal(result.playerStats.saves, position === 'GOL' ? 1 : 0);
+    assert.equal(fixture.score.home, result.finalScore.home);
+    assert.equal(fixture.score.away, result.finalScore.away);
+    assert.throws(() => resolveCareerCalendarSpecialFinal(settled, sceneResult), /pendente/);
+    const reloadedSettled = decodeSave(JSON.stringify({ version: 8, career: settled })).career;
+    assert.equal(reloadedSettled.datedSeason.momentResults.filter((item) => item.fixtureId === awayFixture.id).length, 1);
+  }
   console.log('Calendar career integration passed:', { first, second, european, championSeed, transfer: 'Flamengo → Boca in July' });
 } finally { await vite.close(); }

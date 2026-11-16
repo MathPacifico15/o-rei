@@ -7,6 +7,7 @@ function assert(condition, message) {
 const vite = await createServer({ root: process.cwd(), configFile: false, server: { middlewareMode: true, watch: null } });
 try {
   const { clubs, competitions } = await vite.ssrLoadModule("/game/catalog.ts");
+  const { CONTINENTAL_CHAMPION_IDS } = await vite.ssrLoadModule("/game/continental-champions.ts");
   const { COUNTRY_COMPETITION_RULES, qualifiesForWorldCup, worldCupEligibilityFor, worldCupMiniGameDifficulty, worldCupParticipants, worldCupQualificationChance } = await vite.ssrLoadModule("/game/competition-rules.ts");
   const { applyAutomaticSeasonEvolution, applyFinalConsequence, baseAttributes, computeOvr, simulateSeason, superMundialEligibleClubs, protectedFromRelegation, receivesSurvivalDecision, cupEligible, selectContinentalFinalOpponent, mulberry32 } = await vite.ssrLoadModule("/game/engine.ts");
   const { resolveWorldMatch, rescueForDecision, worldMatchDifficulty } = await vite.ssrLoadModule("/game/world-tournaments.ts");
@@ -98,9 +99,20 @@ try {
   assert(supercupSeason.result.finals?.some((final) => final.competitionId === "bra-super"), "Final da Supercopa não foi disponibilizada para minigame");
   const santos = clubs.find((club) => club.name === "Santos");
   assert(santos, "Santos não encontrado");
-  const laguna = clubs.find((club) => club.name === "Santos Laguna" && club.country === "México") ?? { ...santos, name: "Santos Laguna", country: "México" };
+  const laguna = clubs.find((club) => club.name === "Santos Laguna" && club.country === "México") ?? { ...santos, id: 'santos-laguna', name: "Santos Laguna", country: "México" };
   assert(protectedFromRelegation(santos) && !receivesSurvivalDecision(santos,true,true,0), "Campeão continental não pode receber decisão de queda");
   assert(laguna && !protectedFromRelegation(laguna) && receivesSurvivalDecision(laguna,true,true,.349) && !receivesSurvivalDecision(laguna,true,true,.35), "Santos Laguna é independente do Santos e usa limite de 35%");
+  const championIds = Object.values(CONTINENTAL_CHAMPION_IDS).flat();
+  assert(new Set(championIds).size === championIds.length, 'Campeão continental duplicado entre as fontes');
+  for (const id of championIds) {
+    const champion = clubs.find((club) => club.id === id);
+    assert(champion && protectedFromRelegation(champion), `${id}: ID de campeão ausente do catálogo ou desprotegido`);
+    assert(!protectedFromRelegation({ ...champion, id: `outro:${id}` }), `${id}: proteção dependente do nome exibido`);
+  }
+  for (const [id, country] of [['uru-a-liverpool', 'Uruguai'], ['ecu-a-barcelona-sc', 'Equador'], ['arg-lp-independiente-rivadavia', 'Argentina']]) {
+    const homonym = clubs.find((club) => club.id === id);
+    assert(homonym?.country === country && !protectedFromRelegation(homonym), `${id}: homônimo protegido indevidamente`);
+  }
   const santosSeason = simulateSeason(makeState(santos));
   assert(!santosSeason.result.campaigns?.some((campaign) => campaign.competitionId === "copa-verde"), "Santos entrou indevidamente na Copa Verde");
   for (const name of ["Santos", "Liverpool", "Real Madrid", "Barcelona"]) {
@@ -196,7 +208,18 @@ try {
   assert(lostGroup.outcome === "lost", "Derrota sem resgate nos grupos precisa continuar derrota");
   const knockoutFinal = brazilWorldCup.result.finals.find((final) => final.competitionId === "wc" && final.campaignMatchIndex === 3);
   const eliminated = resolveWorldMatch(worldCampaign, { ...knockoutFinal, rescueAvailable: true }, false);
-  assert(eliminated.outcome === "lost" && eliminated.campaign.status === "eliminated" && !eliminated.continueCampaign, "Derrota no mata-mata precisa eliminar imediatamente");
+  assert(eliminated.outcome === 'penalties' && eliminated.campaign.status === 'active' && eliminated.continueCampaign,
+    'Resgate no mata-mata precisa abrir a cobrança de pênaltis jogável');
+  const shootout = resolveWorldMatch(eliminated.campaign, { ...knockoutFinal, attempt: 'penalties', rescueAvailable: false }, true);
+  const tiedScore = eliminated.campaign.matches[3];
+  assert(shootout.campaign.matches[3].playerGoals === tiedScore.playerGoals, 'pênaltis preservam gols da partida');
+  assert(shootout.campaign.matches[3].opponentGoals === tiedScore.opponentGoals, 'pênaltis preservam gols adversários');
+  assert(shootout.campaign.matches[3].penaltyShootout === 'won', 'vitória nos pênaltis registrada');
+  assert(shootout.outcome === 'won' && shootout.continueCampaign, 'vitória nos pênaltis avança sem disputar outra partida');
+  const shootoutLost = resolveWorldMatch(eliminated.campaign, { ...knockoutFinal, attempt: 'penalties', rescueAvailable: false }, false);
+  assert(shootoutLost.outcome === 'lost' && shootoutLost.campaign.status === 'eliminated');
+  const straightLoss = resolveWorldMatch(worldCampaign, { ...knockoutFinal, rescueAvailable: false }, false);
+  assert(straightLoss.outcome === 'lost' && straightLoss.campaign.status === 'eliminated' && !straightLoss.continueCampaign);
   assert(rescueForDecision("2026:wc", 3) === rescueForDecision("2026:wc", 3), "Sorteio de resgate não é determinístico");
   assert(worldMatchDifficulty("easy", 0) === "easy" && worldMatchDifficulty("easy", 7) === "hard" && worldMatchDifficulty("standard", 3, true) === "hard", "Pressão dos Mundiais não cresce por fase/pênaltis");
 
