@@ -32,6 +32,7 @@ try {
     await page.getByRole('button', { name: 'TREINAR MINIJOGOS' }).click();
     await page.getByRole('button', { name: /Passe e finalização/ }).click();
     await page.locator('.special3d-stage canvas').waitFor({ timeout: 20000 });
+    await page.locator('.special3d-stage[data-animation-status="ready"]').waitFor({ timeout: 20000 });
     const canvasLoadedMs = Math.round(performance.now() - started);
     assert.equal(await page.getByText('Este aparelho não oferece WebGL2').count(), 0, 'WebGL2 available');
     await page.getByRole('button', { name: 'Qualidade alta' }).click();

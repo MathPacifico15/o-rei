@@ -21,7 +21,7 @@ O renderizador escolhido é **Three.js 0.187 / WebGL2** por funcionar com o Reac
 
 ## Limites que impedem o aceite
 
-1. A cena agora carrega o modelo cartoon aprovado pelo usuário em `public/models/jogador-cartoon.glb`, com malha, nove ossos e cores adaptadas ao atleta e aos times. As poses ainda são procedurais e faltam clipes completos, personalização integral, blend refinado e contatos pé–bola aprovados. O atleta no campo ainda requer revisão visual do usuário.
+1. A cena carrega o modelo cartoon aprovado pelo usuário, com esqueleto Mixamo e treze clipes em `public/models/animacoes/`. As cores acompanham atleta e times. Corrida, passe, dois chutes, cabeceio, dois domínios, três comemorações e três movimentos de goleiro estão ligados às fases. A posição continua controlada pela partida. A sincronização fina de pés e bola, personalização integral e revisão visual do usuário ainda estão pendentes.
 2. O diretor e o motor agora distinguem quatro famílias de prova — passe e chute, triangulação, chute com bloqueio e cruzamento com cabeceio —, mas a cena e suas transições ainda precisam de revisão visual e calibração de produto em cada família. As trajetórias dos adversários são mínimas; a rede e o replay ainda não reagem visualmente à bola. A existência de um template testado no domínio não constitui aceite da cena final.
 3. Uma final datada elegível já pode receber o resultado 3D no fixture e no placar, com validação do ID, data, desfecho e número de tentativas. A carreira ainda persiste no envelope v8, enquanto o redutor vNext permanece paralelo; falta uma fonte transacional única para todas as partidas, estatísticas e recompensas.
 4. Não há áudio, modo assistido de ritmo, contagem regressiva de 3 s na retomada, câmera de replay de produção nem sequência de 20–35 s calibrada. O HUD e o atleta são provisórios; a cena final requer revisão visual do sócio.
@@ -38,7 +38,7 @@ O renderizador escolhido é **Three.js 0.187 / WebGL2** por funcionar com o Reac
 | Chunk 3D de produção | 572,73 kB minificado; 145,02 kB gzip | igual | Inclui Three.js; carregado sob demanda |
 | CSS 3D de produção | 2,97 kB; 1,08 kB gzip | igual | Sem modelos, animações ou áudio externos |
 
-Os assets incluem o GLB cartoon aprovado, geometria de cenário, materiais e números gerados em canvas; **não há clipes autorados ou áudios de produção**. Medir novamente o pacote e o desempenho em aparelho físico antes de qualquer aceite.
+Os assets incluem o GLB cartoon aprovado, clipes Mixamo fornecidos pelo usuário, geometria de cenário, materiais e números gerados em canvas; não há áudio de produção. Medir novamente o pacote e o desempenho em aparelho físico antes de qualquer aceite.
 
 `npm run typecheck`, `npm test`, `npm run build:local` e lint passaram. `scripts/verify-special3d.mjs` cobre determinismo, templates, checkpoint, limites, dois erros e desfechos causais. `scripts/browser-special3d.mjs` percorreu as quatro famílias de treino até o resultado nos dois viewports; o móvel usou toque emulado. `scripts/browser-career-special3d.mjs` validou abertura por final datada, recarga, gesto e aplicação única ao fixture. Não houve erro de página nem rolagem horizontal. Capturas ficam no diretório temporário `o-rei-special3d`, fora do repositório.
 

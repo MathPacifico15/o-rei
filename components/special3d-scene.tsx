@@ -9,20 +9,19 @@ import './special3d-scene.css';
 
 type Rig = { root: THREE.Group; leftLeg: THREE.Bone; rightLeg: THREE.Bone; leftKnee: THREE.Bone; rightKnee: THREE.Bone; leftArm: THREE.Bone; rightArm: THREE.Bone; leftElbow: THREE.Bone; rightElbow: THREE.Bone; torso: THREE.Bone; head: THREE.Bone };
 type Motion = 'idle' | 'run' | 'receive' | 'pass' | 'shot' | 'header' | 'celebrate' | 'dive';
-type CartoonRig = { bones: Map<string, { bone: THREE.Bone; rest: THREE.Quaternion }> };
-function animateCartoon(rig: CartoonRig | undefined, motion: Motion, seconds: number) {
+type CartoonRig = { mixer: THREE.AnimationMixer; actions: Map<string, THREE.AnimationAction>; current?: string };
+function animateCartoon(rig: CartoonRig | undefined, clip: string | undefined, delta: number) {
   if (!rig) return;
-  const stride = Math.sin(seconds * 10), kick = Math.sin(Math.min(1, seconds / .38) * Math.PI);
-  const values: Record<string, number> = motion === 'run' ? { 'Perna.L': stride * .4, 'Perna.R': -stride * .4, 'Braço.L': -stride * .3, 'Braço.R': stride * .3 }
-    : motion === 'pass' || motion === 'shot' ? { 'Perna.R': -.75 * kick, 'Canela.R': .25 * kick, Torso: .12 }
-    : motion === 'receive' ? { 'Perna.R': -.20, Torso: .08 }
-    : motion === 'header' ? { Torso: -.3, 'Cabeça': .25, 'Braço.L': -.25, 'Braço.R': -.25 }
-    : motion === 'celebrate' ? { 'Braço.L': -1.5, 'Braço.R': -1.5 }
-    : motion === 'dive' ? { 'Braço.L': -1, 'Braço.R': -1, Torso: .3 } : { Torso: Math.sin(seconds * 2.4) * .015 };
-  for (const [name, { bone, rest }] of rig.bones) {
-    bone.quaternion.copy(rest).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), values[name] ?? 0));
+  if (clip !== rig.current) {
+    const previous = rig.current ? rig.actions.get(rig.current) : undefined;
+    const next = clip ? rig.actions.get(clip) : undefined;
+    if (previous) previous.fadeOut(.12);
+    if (next) { next.reset().setEffectiveWeight(1).fadeIn(.12).play(); }
+    rig.current = clip;
   }
+  rig.mixer.update(delta);
 }
+const animationNames = ['corrida', 'passe', 'chute-corrida', 'chute-penalti', 'cabecada', 'dominio-1', 'dominio-2', 'comemoracao-capoeira', 'comemoracao-danca', 'comemoracao-salto', 'goleiro-encaixe-1', 'goleiro-encaixe-2', 'goleiro-mergulho'] as const;
 function animateRig(actor: Rig, motion: Motion, seconds: number, dt: number) {
   const stride = Math.sin(seconds * 10), breathe = Math.sin(seconds * 2.4);
   const kick = Math.sin(Math.min(1, seconds / .38) * Math.PI);
@@ -133,6 +132,7 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
   useEffect(() => { const pause = () => { pausedRef.current = true; setPaused(true); dragging.current = false; setGesture(null); try { localStorage.setItem(CHECKPOINT_PREFIX + context.momentId, JSON.stringify(state.current)); } catch { setMessage('Não foi possível salvar a jogada. Libere espaço antes de continuar.'); } }; const hidden = () => { if (document.hidden) pause(); }; document.addEventListener('visibilitychange', hidden); window.addEventListener('blur', pause); window.addEventListener('orientationchange', pause); return () => { document.removeEventListener('visibilitychange', hidden); window.removeEventListener('blur', pause); window.removeEventListener('orientationchange', pause); }; }, [context.momentId]);
   useEffect(() => {
     if (!canvas.current) return;
+    canvas.current.dataset.animationStatus = 'loading';
     let renderer: THREE.WebGLRenderer;
     try { renderer = new THREE.WebGLRenderer({ antialias: quality === 'high', powerPreference: quality === 'low' ? 'low-power' : 'high-performance' }); } catch { queueMicrotask(() => setUnsupported(true)); return; }
     rendererRef.current = renderer; renderer.setPixelRatio(Math.min(devicePixelRatio, quality === 'low' ? 1 : 1.6)); renderer.shadowMap.enabled = quality === 'high'; renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -150,21 +150,21 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
     rigs.current = [athlete, receiver, defender, blocker, keeper];
     let disposed = false;
     const cartoonRigs: Array<CartoonRig | undefined> = [];
-    new GLTFLoader().load('/models/jogador-cartoon.glb', (gltf) => {
+    const loader = new GLTFLoader();
+    Promise.all(animationNames.map(async (name) => ({ name, gltf: await loader.loadAsync(`/models/animacoes/${name}.glb`) }))).then((assets) => {
       if (disposed) return;
+      const base = assets.find((asset) => asset.name === 'corrida')!.gltf;
       const appearances = [context.avatar, { ...context.avatar, number: 10 }, context.avatar, context.avatar, { ...context.avatar, shirt: '#e2ad45', shorts: '#282f3b', number: 1 }];
       rigs.current.forEach((actor, index) => {
-        const model = cloneSkeleton(gltf.scene);
+        const model = cloneSkeleton(base.scene);
         const spec = appearances[index];
-        const bones = new Map<string, { bone: THREE.Bone; rest: THREE.Quaternion }>();
         model.traverse((object) => {
-          if (object instanceof THREE.Bone) bones.set(object.name, { bone: object, rest: object.quaternion.clone() });
           if (object instanceof THREE.Mesh) {
             object.castShadow = true;
             const materials = (Array.isArray(object.material) ? object.material : [object.material]).map((source) => {
               const material = source.clone();
               if (material instanceof THREE.MeshStandardMaterial) {
-                const name = material.name;
+                const name = material.name.replace(/\.\d+$/, '');
                 if (name === 'Pele') material.color.set(index === 2 || index === 3 ? '#bd9375' : spec.skin);
                 else if (name.startsWith('Cabelo')) material.color.set(spec.hair);
                 else if (name === 'Camisa verde') material.color.set(index === 2 || index === 3 ? '#a53939' : spec.shirt);
@@ -187,9 +187,23 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
         }
         actor.root.traverse((object) => { if (object instanceof THREE.Mesh) object.visible = false; });
         actor.root.add(model);
-        cartoonRigs[index] = { bones };
+        const mixer = new THREE.AnimationMixer(model);
+        const actions = new Map<string, THREE.AnimationAction>();
+        for (const { name, gltf } of assets) {
+          const source = gltf.animations[0];
+          if (!source) continue;
+          const clip = source.clone();
+          // The match engine controls player positions; discard motion capture root travel.
+          clip.tracks = clip.tracks.filter((track) => !/Hips\.position$/.test(track.name));
+          const action = mixer.clipAction(clip);
+          action.setLoop(name === 'corrida' ? THREE.LoopRepeat : THREE.LoopOnce, name === 'corrida' ? Infinity : 1);
+          action.clampWhenFinished = name !== 'corrida';
+          actions.set(name, action);
+        }
+        cartoonRigs[index] = { mixer, actions };
       });
-    }, undefined, () => setMessage('Não foi possível carregar o modelo do jogador. A cena continua com o atleta provisório.'));
+      if (canvas.current) canvas.current.dataset.animationStatus = 'ready';
+    }).catch(() => { if (!disposed) { if (canvas.current) canvas.current.dataset.animationStatus = 'error'; setMessage('Não foi possível carregar as animações. A cena continua com o atleta provisório.'); } });
     const ball = new THREE.Mesh(new THREE.SphereGeometry(.11, 20, 14), new THREE.MeshStandardMaterial({ color: '#f8f6ed', roughness: .75 })); ball.castShadow = true; scene.add(ball); ballRef.current = ball;
     const resize = () => { if (!canvas.current) return; const width = canvas.current.clientWidth, height = canvas.current.clientHeight; if (!width || !height) return; camera.aspect = width / height; camera.updateProjectionMatrix(); renderer.setSize(width, height); };
     const observer = new ResizeObserver(resize); observer.observe(canvas.current); resize();
@@ -224,11 +238,23 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
       animateRig(defender, current.phase.startsWith('flight') ? 'run' : 'idle', now / 1000 + 1.8, delta);
       animateRig(blocker, current.phase === 'flightShot' ? 'run' : 'idle', now / 1000 + .9, delta);
       animateRig(keeper, current.phase === 'flightShot' ? 'dive' : 'idle', current.phase === 'flightShot' ? current.elapsed : now / 1000, delta);
-      animateCartoon(cartoonRigs[0], athleteMotion, athleteMotion === 'idle' ? now / 1000 : current.elapsed);
-      animateCartoon(cartoonRigs[1], current.phase === 'flightReturn' || current.phase === 'flightCross' ? 'pass' : current.phase === 'flightPass' || current.phase === 'flightDistribution' ? 'run' : 'idle', current.elapsed);
-      animateCartoon(cartoonRigs[2], current.phase.startsWith('flight') ? 'run' : 'idle', now / 1000 + 1.8);
-      animateCartoon(cartoonRigs[3], current.phase === 'flightShot' ? 'run' : 'idle', now / 1000 + .9);
-      animateCartoon(cartoonRigs[4], current.phase === 'flightShot' ? 'dive' : 'idle', current.elapsed);
+      const variation = Math.abs(context.seed + current.attemptsUsed);
+      const athleteClip = current.phase === 'flightSave' ? 'goleiro-mergulho'
+        : current.phase === 'flightHeader' ? 'cabecada'
+          : current.phase === 'flightShot' ? (variation % 2 ? 'chute-corrida' : 'chute-penalti')
+            : current.phase === 'flightPass' || current.phase === 'flightDistribution' ? 'passe'
+              : current.phase === 'flightReturn' || current.phase === 'flightCross' ? (variation % 2 ? 'dominio-1' : 'dominio-2')
+                : (current.phase === 'replay' || current.phase === 'result') && current.result?.outcome === 'goal'
+                  ? ['comemoracao-capoeira', 'comemoracao-danca', 'comemoracao-salto'][variation % 3]
+                  : (current.phase === 'replay' || current.phase === 'result') && current.result?.outcome === 'keeperCatch'
+                    ? (variation % 2 ? 'goleiro-encaixe-1' : 'goleiro-encaixe-2') : undefined;
+      if (!pausedRef.current) {
+        animateCartoon(cartoonRigs[0], athleteClip, delta);
+        animateCartoon(cartoonRigs[1], current.phase === 'flightReturn' || current.phase === 'flightCross' ? 'passe' : current.phase === 'flightPass' || current.phase === 'flightDistribution' ? 'corrida' : current.phase === 'shot' ? (variation % 2 ? 'dominio-1' : 'dominio-2') : undefined, delta);
+        animateCartoon(cartoonRigs[2], current.phase.startsWith('flight') ? 'corrida' : undefined, delta);
+        animateCartoon(cartoonRigs[3], current.phase === 'flightShot' ? 'corrida' : undefined, delta);
+        animateCartoon(cartoonRigs[4], current.phase === 'flightShot' ? 'goleiro-mergulho' : undefined, delta);
+      }
       athlete.root.rotation.z = goalkeeper && current.phase === 'flightSave' ? -Math.sign(current.keeperTarget) * .24 : 0;
       const attacking = ['shot', 'flightShot', 'header', 'flightHeader', 'replay', 'result'].includes(current.phase);
       const target = goalkeeper ? new THREE.Vector3(0, 1.2, current.phase === 'keeperDistribution' || current.phase === 'flightDistribution' ? -20 : -37)
