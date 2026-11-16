@@ -1,12 +1,28 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { avatarPalette, defaultAvatarIdentity, parseAvatarIdentity } from '@/game/avatar';
 import { beginGesture, newCheckpoint, parseCheckpoint, sceneDirector, sceneModifiers, seedValue, startScene, stepSpecial, type FrozenMoment, type Gesture, type MatchMomentResult, type SpecialCheckpoint } from '@/game/special3d';
 import './special3d-scene.css';
 
 type Rig = { root: THREE.Group; leftLeg: THREE.Bone; rightLeg: THREE.Bone; leftKnee: THREE.Bone; rightKnee: THREE.Bone; leftArm: THREE.Bone; rightArm: THREE.Bone; leftElbow: THREE.Bone; rightElbow: THREE.Bone; torso: THREE.Bone; head: THREE.Bone };
 type Motion = 'idle' | 'run' | 'receive' | 'pass' | 'shot' | 'header' | 'celebrate' | 'dive';
+type CartoonRig = { bones: Map<string, { bone: THREE.Bone; rest: THREE.Quaternion }> };
+function animateCartoon(rig: CartoonRig | undefined, motion: Motion, seconds: number) {
+  if (!rig) return;
+  const stride = Math.sin(seconds * 10), kick = Math.sin(Math.min(1, seconds / .38) * Math.PI);
+  const values: Record<string, number> = motion === 'run' ? { 'Perna.L': stride * .4, 'Perna.R': -stride * .4, 'Braço.L': -stride * .3, 'Braço.R': stride * .3 }
+    : motion === 'pass' || motion === 'shot' ? { 'Perna.R': -.75 * kick, 'Canela.R': .25 * kick, Torso: .12 }
+    : motion === 'receive' ? { 'Perna.R': -.20, Torso: .08 }
+    : motion === 'header' ? { Torso: -.3, 'Cabeça': .25, 'Braço.L': -.25, 'Braço.R': -.25 }
+    : motion === 'celebrate' ? { 'Braço.L': -1.5, 'Braço.R': -1.5 }
+    : motion === 'dive' ? { 'Braço.L': -1, 'Braço.R': -1, Torso: .3 } : { Torso: Math.sin(seconds * 2.4) * .015 };
+  for (const [name, { bone, rest }] of rig.bones) {
+    bone.quaternion.copy(rest).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), values[name] ?? 0));
+  }
+}
 function animateRig(actor: Rig, motion: Motion, seconds: number, dt: number) {
   const stride = Math.sin(seconds * 10), breathe = Math.sin(seconds * 2.4);
   const kick = Math.sin(Math.min(1, seconds / .38) * Math.PI);
@@ -132,6 +148,48 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
     const blocker = rig(context.avatar, true); blocker.root.position.set(-1.4 + (seedValue(context.seed, 3) - .5) * 2, 0, -27); blocker.root.visible = !goalkeeper && director.template !== 'cross-header'; scene.add(blocker.root);
     const keeper = rig({ ...context.avatar, shirt: '#e2ad45', shorts: '#282f3b', number: 1 }, false, true); keeper.root.position.set(0, 0, -46.7); keeper.root.visible = !goalkeeper; scene.add(keeper.root);
     rigs.current = [athlete, receiver, defender, blocker, keeper];
+    let disposed = false;
+    const cartoonRigs: Array<CartoonRig | undefined> = [];
+    new GLTFLoader().load('/models/jogador-cartoon.glb', (gltf) => {
+      if (disposed) return;
+      const appearances = [context.avatar, { ...context.avatar, number: 10 }, context.avatar, context.avatar, { ...context.avatar, shirt: '#e2ad45', shorts: '#282f3b', number: 1 }];
+      rigs.current.forEach((actor, index) => {
+        const model = cloneSkeleton(gltf.scene);
+        const spec = appearances[index];
+        const bones = new Map<string, { bone: THREE.Bone; rest: THREE.Quaternion }>();
+        model.traverse((object) => {
+          if (object instanceof THREE.Bone) bones.set(object.name, { bone: object, rest: object.quaternion.clone() });
+          if (object instanceof THREE.Mesh) {
+            object.castShadow = true;
+            const materials = (Array.isArray(object.material) ? object.material : [object.material]).map((source) => {
+              const material = source.clone();
+              if (material instanceof THREE.MeshStandardMaterial) {
+                const name = material.name;
+                if (name === 'Pele') material.color.set(index === 2 || index === 3 ? '#bd9375' : spec.skin);
+                else if (name.startsWith('Cabelo')) material.color.set(spec.hair);
+                else if (name === 'Camisa verde') material.color.set(index === 2 || index === 3 ? '#a53939' : spec.shirt);
+                else if (name === 'Calção grafite') material.color.set(index === 2 || index === 3 ? '#313d50' : spec.shorts);
+                else if (name === 'Meias') material.color.set(spec.socks);
+              }
+              return material;
+            });
+            object.material = Array.isArray(object.material) ? materials : materials[0];
+          }
+        });
+        const numberCanvas = document.createElement('canvas'); numberCanvas.width = 128; numberCanvas.height = 128;
+        const numberContext = numberCanvas.getContext('2d');
+        if (numberContext) {
+          numberContext.fillStyle = '#ffffff'; numberContext.font = 'bold 96px Arial'; numberContext.textAlign = 'center'; numberContext.fillText(String(spec.number), 64, 99);
+          const numberMaterial = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(numberCanvas), transparent: true, depthWrite: false });
+          const number = new THREE.Mesh(new THREE.PlaneGeometry(.18, .18), numberMaterial);
+          number.position.set(0, .80, .20); model.add(number);
+          const back = number.clone(); back.rotation.y = Math.PI; back.position.z = -.20; model.add(back);
+        }
+        actor.root.traverse((object) => { if (object instanceof THREE.Mesh) object.visible = false; });
+        actor.root.add(model);
+        cartoonRigs[index] = { bones };
+      });
+    }, undefined, () => setMessage('Não foi possível carregar o modelo do jogador. A cena continua com o atleta provisório.'));
     const ball = new THREE.Mesh(new THREE.SphereGeometry(.11, 20, 14), new THREE.MeshStandardMaterial({ color: '#f8f6ed', roughness: .75 })); ball.castShadow = true; scene.add(ball); ballRef.current = ball;
     const resize = () => { if (!canvas.current) return; const width = canvas.current.clientWidth, height = canvas.current.clientHeight; if (!width || !height) return; camera.aspect = width / height; camera.updateProjectionMatrix(); renderer.setSize(width, height); };
     const observer = new ResizeObserver(resize); observer.observe(canvas.current); resize();
@@ -166,6 +224,11 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
       animateRig(defender, current.phase.startsWith('flight') ? 'run' : 'idle', now / 1000 + 1.8, delta);
       animateRig(blocker, current.phase === 'flightShot' ? 'run' : 'idle', now / 1000 + .9, delta);
       animateRig(keeper, current.phase === 'flightShot' ? 'dive' : 'idle', current.phase === 'flightShot' ? current.elapsed : now / 1000, delta);
+      animateCartoon(cartoonRigs[0], athleteMotion, athleteMotion === 'idle' ? now / 1000 : current.elapsed);
+      animateCartoon(cartoonRigs[1], current.phase === 'flightReturn' || current.phase === 'flightCross' ? 'pass' : current.phase === 'flightPass' || current.phase === 'flightDistribution' ? 'run' : 'idle', current.elapsed);
+      animateCartoon(cartoonRigs[2], current.phase.startsWith('flight') ? 'run' : 'idle', now / 1000 + 1.8);
+      animateCartoon(cartoonRigs[3], current.phase === 'flightShot' ? 'run' : 'idle', now / 1000 + .9);
+      animateCartoon(cartoonRigs[4], current.phase === 'flightShot' ? 'dive' : 'idle', current.elapsed);
       athlete.root.rotation.z = goalkeeper && current.phase === 'flightSave' ? -Math.sign(current.keeperTarget) * .24 : 0;
       const attacking = ['shot', 'flightShot', 'header', 'flightHeader', 'replay', 'result'].includes(current.phase);
       const target = goalkeeper ? new THREE.Vector3(0, 1.2, current.phase === 'keeperDistribution' || current.phase === 'flightDistribution' ? -20 : -37)
@@ -184,7 +247,7 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
       frames++; if (now - lastFps >= 1000) { setFps(Math.round(frames * 1000 / (now - lastFps))); frames = 0; lastFps = now; }
     };
     raf = requestAnimationFrame(loop);
-    return () => { cancelAnimationFrame(raf); observer.disconnect(); renderer.domElement.removeEventListener('webglcontextlost', contextLost); renderer.dispose(); renderer.domElement.remove(); scene.traverse((object) => { if (object instanceof THREE.Mesh) { object.geometry.dispose(); const materials = Array.isArray(object.material) ? object.material : [object.material]; for (const material of materials) { if (material instanceof THREE.MeshBasicMaterial && material.map) material.map.dispose(); material.dispose(); } } }); rendererRef.current = null; cameraRef.current = null; };
+    return () => { disposed = true; cancelAnimationFrame(raf); observer.disconnect(); renderer.domElement.removeEventListener('webglcontextlost', contextLost); renderer.dispose(); renderer.domElement.remove(); scene.traverse((object) => { if (object instanceof THREE.Mesh) { object.geometry.dispose(); const materials = Array.isArray(object.material) ? object.material : [object.material]; for (const material of materials) { if (material instanceof THREE.MeshBasicMaterial && material.map) material.map.dispose(); material.dispose(); } } }); rendererRef.current = null; cameraRef.current = null; };
   }, [context, goalkeeper, quality]);
   const take = useCallback((input: Gesture) => { if (pausedRef.current) return; const next = beginGesture(state.current, input); if (next !== state.current) { persist(next); setMessage(next.phase === 'flightSave' ? 'Mergulho iniciado. Acompanhe o cruzamento.' : 'A bola está em jogo.'); } }, [persist]);
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => { if (pausedRef.current || !['pass', 'shot', 'header', 'keeperDistribution', 'keeperRead'].includes(state.current.phase)) return; const rect = event.currentTarget.getBoundingClientRect(); const x = event.clientX - rect.left, y = event.clientY - rect.top; const origin = ballScreen.current; if (!origin || Math.hypot(x - origin.x, y - origin.y) > Math.max(44, rect.width * .075)) { setMessage(state.current.phase === 'keeperRead' ? 'Comece o mergulho sobre seu goleiro.' : 'Comece o gesto sobre a bola.'); return; } dragging.current = true; event.currentTarget.setPointerCapture(event.pointerId); setGesture({ x, y, forcePct: 0, points: [{ x, y }] }); };
