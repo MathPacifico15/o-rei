@@ -17,7 +17,7 @@ function animateCartoon(rig: CartoonRig | undefined, clip: string | undefined, d
     const previous = rig.current ? rig.actions.get(rig.current) : undefined;
     const next = clip ? rig.actions.get(clip) : undefined;
     if (previous) previous.fadeOut(.12);
-    if (next) { next.reset().setEffectiveWeight(1).fadeIn(.12).play(); next.time = Math.max(0, Math.min(initialTime, next.getClip().duration)); }
+    if (next) { next.reset().setEffectiveWeight(1); if (delta > 0) next.fadeIn(.12); next.play(); next.time = Math.max(0, Math.min(initialTime, next.getClip().duration)); }
     rig.current = clip;
   }
   rig.mixer.update(delta);
@@ -29,12 +29,14 @@ function animateCartoon(rig: CartoonRig | undefined, clip: string | undefined, d
   rig.model.traverse((object) => { if (object instanceof THREE.SkinnedMesh) object.skeleton.update(); });
   cartoonBounds.setFromObject(rig.model, true);
   if (Number.isFinite(cartoonBounds.min.y)) {
-    if (rig.floorOffset === undefined) rig.floorOffset = cartoonBounds.min.y;
+    // Measure relative to the actor, so a deliberate jump is not cancelled.
+    const floor = cartoonBounds.min.y - (rig.model.parent?.getWorldPosition(new THREE.Vector3()).y ?? 0);
+    if (rig.floorOffset === undefined) rig.floorOffset = floor;
     const airborne = clip === 'cabecada' || clip === 'comemoracao-salto' || clip === 'comemoracao-capoeira' || clip === 'goleiro-mergulho' || clip === 'goleiro-encaixe-2';
-    rig.model.position.y = airborne ? Math.max(-rig.floorOffset, -cartoonBounds.min.y) : -cartoonBounds.min.y;
+    rig.model.position.y = airborne ? Math.max(-rig.floorOffset, -floor) : -floor;
   }
 }
-const animationNames = ['corrida', 'passe', 'chute-corrida', 'chute-penalti', 'cabecada', 'dominio-1', 'dominio-2', 'comemoracao-capoeira', 'comemoracao-danca', 'comemoracao-salto', 'goleiro-encaixe-1', 'goleiro-encaixe-2', 'goleiro-mergulho'] as const;
+const animationNames = ['corrida', 'passe', 'chute-corrida', 'chute-penalti', 'cabecada', 'comemoracao-capoeira', 'comemoracao-danca', 'comemoracao-salto', 'goleiro-encaixe-1', 'goleiro-encaixe-2', 'goleiro-mergulho'] as const;
 function animateRig(actor: Rig, motion: Motion, seconds: number, dt: number) {
   const stride = Math.sin(seconds * 10), breathe = Math.sin(seconds * 2.4);
   const kick = Math.sin(Math.min(1, seconds / .38) * Math.PI);
@@ -163,6 +165,7 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
     field(scene, quality);
     const athlete = rig(context.avatar, false, goalkeeper); athlete.root.position.set(0, 0, director.athleteZ); scene.add(athlete.root);
     const receiver = rig({ ...context.avatar, number: 10 }); receiver.root.position.set(director.template === 'cross-header' ? -9 : 0, 0, director.receiverZ); receiver.root.visible = director.template !== 'shot-block'; scene.add(receiver.root);
+    if (director.template === 'triangulation') receiver.root.rotation.y = Math.PI;
     const defender = rig(context.avatar, true); defender.root.position.set(goalkeeper ? 2 + seedValue(context.seed, 42) * 1.2 : 1.1 + seedValue(context.seed, 2) * 2.2, 0, goalkeeper ? -29 : -4); defender.root.visible = director.template !== 'shot-block' && director.template !== 'cross-header'; scene.add(defender.root);
     const blocker = rig(context.avatar, true); blocker.root.position.set(-1.4 + (seedValue(context.seed, 3) - .5) * 2, 0, -27); blocker.root.visible = !goalkeeper && director.template !== 'cross-header'; scene.add(blocker.root);
     const keeper = rig({ ...context.avatar, shirt: '#e2ad45', shorts: '#282f3b', number: 1 }, false, true); keeper.root.position.set(0, 0, -46.7); keeper.root.visible = !goalkeeper; scene.add(keeper.root);
@@ -237,6 +240,7 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
     renderer.domElement.addEventListener('webglcontextlost', contextLost);
     let raf = 0, last = performance.now(), accumulator = 0, frames = 0, lastFps = last, lastSave = last, prior = state.current;
     let recentFrames: SpecialCheckpoint[] = [], replayFrames: SpecialCheckpoint[] = [];
+    let receiverReturnActive = false, receiverContactX = 0;
     const saveFrame = (next: SpecialCheckpoint) => { try { localStorage.setItem(CHECKPOINT_PREFIX + context.momentId, JSON.stringify(next)); } catch { pausedRef.current = true; setPaused(true); setMessage('Não foi possível salvar a jogada. Libere espaço antes de continuar.'); } };
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop); const delta = Math.min((now - last) / 1000, .1); last = now;
@@ -261,6 +265,10 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
         ball.position.z = THREE.MathUtils.lerp(stepMotion.current.from, stepMotion.current.to, progress);
         if (progress >= 1) stepMotion.current = null;
       }
+      if (current.phase === 'flightReturn') {
+        if (!receiverReturnActive) receiverContactX = current.ball.x;
+        receiverReturnActive = true; receiver.root.position.x = receiverContactX;
+      } else { receiverReturnActive = false; if (director.template !== 'cross-header') receiver.root.position.x = 0; }
       if (!goalkeeper && director.template !== 'cross-header') {
         const baseZ = director.template === 'pass-shot' ? director.athleteZ : director.athleteZ + .7;
         athlete.root.position.z = THREE.MathUtils.lerp(athlete.root.position.z, baseZ - (current.stepsTaken ?? 0) * .6, Math.min(1, delta * 8));
@@ -270,6 +278,13 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
         const distribution = current.phase === 'keeperDistribution' || current.phase === 'flightDistribution';
         const progress = current.phase === 'flightDistribution' ? THREE.MathUtils.clamp((current.ball.z + 42) / 23, 0, 1) : 0;
         athlete.root.position.z = distribution ? THREE.MathUtils.lerp(-41.3, director.athleteZ, progress) : director.athleteZ;
+      }
+      if (!goalkeeper && director.template === 'cross-header') {
+        const crossProgress = THREE.MathUtils.clamp((director.ballStart.z - current.ball.z) / (director.ballStart.z - director.athleteZ), 0, 1);
+        const jump = current.phase === 'flightCross' ? Math.sin(crossProgress * Math.PI / 2) * .45
+          : current.phase === 'header' ? .45
+            : current.phase === 'flightHeader' ? .45 * Math.max(0, 1 - current.elapsed / .45) : 0;
+        athlete.root.position.y = jump;
       }
       if (!goalkeeper) athlete.root.rotation.y = current.phase === 'intro' || current.phase === 'result' ? 0 : Math.PI;
       if (goalkeeper) athlete.root.position.x = THREE.MathUtils.lerp(prior.keeperX, current.keeperX, alpha);
@@ -292,19 +307,29 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
       animateRig(keeper, current.phase === 'flightShot' ? 'dive' : 'idle', current.phase === 'flightShot' ? current.elapsed : now / 1000, delta);
       const variation = Math.abs(context.seed + current.attemptsUsed);
       const athleteClip = stepMotion.current ? 'corrida' : current.phase === 'flightSave' ? 'goleiro-mergulho'
-        : current.phase === 'flightHeader' ? 'cabecada'
+        : current.phase === 'flightCross' || current.phase === 'header' || current.phase === 'flightHeader' ? 'cabecada'
           : current.phase === 'flightShot' ? (variation % 2 ? 'chute-corrida' : 'chute-penalti')
             : current.phase === 'flightPass' || current.phase === 'flightDistribution' ? 'passe'
-              : current.phase === 'flightReturn' || current.phase === 'flightCross' ? (variation % 2 ? 'dominio-1' : 'dominio-2')
-                : (current.phase === 'replay' || current.phase === 'result') && current.result?.outcome === 'goal'
+              : (current.phase === 'replay' || current.phase === 'result') && current.result?.outcome === 'goal'
                   ? ['comemoracao-capoeira', 'comemoracao-danca', 'comemoracao-salto'][variation % 3]
                   : (current.phase === 'replay' || current.phase === 'result') && current.result?.outcome === 'keeperCatch'
                     ? (variation % 2 ? 'goleiro-encaixe-1' : 'goleiro-encaixe-2') : undefined;
+      const receiverClip = current.phase === 'flightReturn' || current.phase === 'flightCross' ? 'passe' : current.phase === 'flightDistribution' ? 'corrida' : undefined;
+      if (canvas.current) {
+        canvas.current.dataset.motionPhase = current.phase;
+        canvas.current.dataset.athleteClip = athleteClip ?? 'idle';
+        canvas.current.dataset.receiverClip = receiverClip ?? 'idle';
+        canvas.current.dataset.athleteHeight = athlete.root.position.y.toFixed(3);
+      }
       if (!pausedRef.current) {
         const contactTime = athleteClip === 'passe' ? 1.6333333 * .35 : athleteClip === 'chute-corrida' ? 1.3333333 * .32 : athleteClip === 'chute-penalti' ? 1.5333333 * .5 : athleteClip === 'cabecada' ? 2.4 * .5 : 0;
-        const resumeTime = contactTime && current.windupRemaining !== undefined ? Math.max(0, contactTime - current.windupRemaining + current.elapsed) : 0;
-        animateCartoon(cartoonRigs[0], athleteClip, delta, resumeTime);
-        animateCartoon(cartoonRigs[1], current.phase === 'flightReturn' || current.phase === 'flightCross' ? 'passe' : current.phase === 'flightPass' || current.phase === 'flightDistribution' ? 'corrida' : current.phase === 'shot' ? (variation % 2 ? 'dominio-1' : 'dominio-2') : undefined, delta);
+        const resumeTime = current.phase === 'flightCross' ? Math.min(1.2, current.elapsed * 1.75)
+          : current.phase === 'header' || current.phase === 'flightHeader' ? 1.2
+            : contactTime && current.windupRemaining !== undefined ? Math.max(0, contactTime - current.windupRemaining + current.elapsed) : 0;
+        const animationDelta = current.phase === 'header' ? 0 : current.phase === 'flightCross' ? delta * 1.75 : delta;
+        animateCartoon(cartoonRigs[0], athleteClip, animationDelta, resumeTime);
+        const receiverResume = current.phase === 'flightReturn' ? Math.max(0, 1.6333333 * .35 - (current.windupRemaining ?? 0) + current.elapsed) : 0;
+        animateCartoon(cartoonRigs[1], receiverClip, delta, receiverResume);
         animateCartoon(cartoonRigs[2], current.phase.startsWith('flight') ? 'corrida' : undefined, delta);
         animateCartoon(cartoonRigs[3], current.phase === 'flightShot' ? 'corrida' : undefined, delta);
         animateCartoon(cartoonRigs[4], current.phase === 'flightShot' ? 'goleiro-mergulho' : undefined, delta);

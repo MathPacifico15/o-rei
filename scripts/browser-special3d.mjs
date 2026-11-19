@@ -69,6 +69,7 @@ try {
     await page.keyboard.press('Space');
     await page.getByText('A bola está em jogo.').waitFor({ timeout: 1000 });
     const inputFeedbackMs = Math.round(performance.now() - inputStarted);
+    await page.locator('.special3d-stage[data-motion-phase="flightReturn"][data-receiver-clip="passe"]').waitFor({ timeout: 6000 });
     await page.waitForTimeout(2500);
     await page.getByText('CHUTE', { exact: true }).waitFor({ timeout: 7000 });
     const positionAfterPass = Number(await page.locator('.special3d-stage').getAttribute('data-player-z'));
@@ -113,6 +114,10 @@ try {
       await page.getByRole('button', { name: 'ENTRAR EM CAMPO' }).click();
       for (let attempt = 0; attempt < 2; attempt++) {
         await page.getByRole('button', { name: family.action, exact: true }).waitFor({ timeout: 8000 });
+        if (family.name === 'Cruzamento e cabeceio') {
+          assert.equal(await page.locator('.special3d-stage').getAttribute('data-athlete-clip'), 'cabecada');
+          assert.ok(Number(await page.locator('.special3d-stage').getAttribute('data-athlete-height')) > .3, 'player jumps before heading');
+        }
         await page.getByRole('button', { name: family.action, exact: true }).click();
         if (family.finish) {
           await page.getByRole('button', { name: family.finish, exact: true }).waitFor({ timeout: 8000 });

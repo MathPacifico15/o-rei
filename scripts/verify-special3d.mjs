@@ -69,6 +69,15 @@ try {
   assert.ok(headerOutcomes.has('wide'), `heading must allow a miss: ${[...headerOutcomes]}`);
   assert.ok(scene.sceneModifiers({ ...headerContext, heading: 90 }).targetRadius > scene.sceneModifiers({ ...headerContext, heading: 20 }).targetRadius);
   assert.equal(scene.beginGesture(start, { x: 0, force: .8, curve: 0 }).phase, 'flightPass');
+  let returning = scene.beginGesture(start, { x: 0, force: .8, curve: 0 });
+  for (let i = 0; i < 1000 && returning.phase === 'flightPass'; i++) returning = scene.stepSpecial(returning, 1 / 120);
+  assert.equal(returning.phase, 'flightReturn');
+  assert.ok(returning.windupRemaining > .5, 'teammate prepares the return pass');
+  const duringReturnWindup = scene.stepSpecial(returning, 1 / 120);
+  assert.deepEqual(duringReturnWindup.ball, returning.ball, 'return ball waits for the kick');
+  assert.deepEqual(scene.parseCheckpoint(JSON.stringify(duringReturnWindup), context), JSON.parse(JSON.stringify(duringReturnWindup)));
+  const headerStrike = scene.beginGesture(header, { x: 0, force: .8, curve: 0 });
+  assert.equal(headerStrike.windupRemaining, 0, 'header releases from the prepared contact pose');
   const passed = tick(scene.beginGesture(start, { x: 0, force: .8, curve: 0 }));
   assert.equal(passed.phase, 'shot', `pass outcome: ${passed.actions.join(',')}`);
   assert.equal(passed.ball.z, start.ball.z, 'ball returns to the same stationary player after the pass');
