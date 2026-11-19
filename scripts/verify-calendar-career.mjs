@@ -5,7 +5,7 @@ const vite = await createServer({ root: process.cwd(), configFile: false, server
 try {
   const { clubs, competitions } = await vite.ssrLoadModule('/game/catalog.ts');
   const { baseAttributes, computeOvr, simulateSeason } = await vite.ssrLoadModule('/game/engine.ts');
-  const { enterDatedSeason, advanceCareerCalendar, resolveCalendarCareerEvent, resolveCareerCalendarFinal, resolveCareerCalendarSpecialFinal, calendarLeagueTables, calendarCampaigns, calendarPlayerPerformance, transferWithinCalendar } = await vite.ssrLoadModule('/game/calendar-career.ts');
+  const { enterDatedSeason, advanceCareerCalendar, careerMoment, resolveCalendarCareerEvent, resolveCareerCalendarFinal, resolveCareerCalendarSpecialFinal, calendarLeagueTables, calendarCampaigns, calendarPlayerPerformance, transferWithinCalendar } = await vite.ssrLoadModule('/game/calendar-career.ts');
   const { decodeSave } = await vite.ssrLoadModule('/game/persistence.ts');
   const { ensureSocialLife } = await vite.ssrLoadModule('/game/social-life.ts');
   const answerFor = (state, eventId) => {
@@ -251,6 +251,17 @@ try {
       qualification: { status: 'confirmed', source: 'final elegível' } });
     const awayFixture = { ...editionBase.fixtures[0], homeId: river.id, awayId: flamengo.id };
     const edition = { ...editionBase, fixtures: [awayFixture] };
+    for (const competitionId of ['copa-br', 'lib', 'ucl', 'wc', 'cwc']) for (const phase of ['semifinal', 'final']) for (const role of ['ATA', 'MEI', 'GOL']) {
+      const clubSide = competitionId === 'wc' ? 'national-BR' : flamengo.id;
+      const testFixture = { ...awayFixture, id: `test:${competitionId}:${phase}:${role}`, phase, homeId: river.id, awayId: clubSide };
+      const testEdition = { ...edition, competitionId, format: ['wc', 'cwc'].includes(competitionId) ? 'external' : 'knockout', fixtures: [testFixture] };
+      const testCareer = { ...special, player: { ...special.player, position: role } };
+      const selection = careerMoment(testFixture, testEdition, testCareer, { [clubSide]: 78, [river.id]: 76 });
+      assert.equal(selection.mode, 'special3d', `${competitionId} ${phase} ${role} uses 3D when eligible`);
+      assert.ok(role === 'GOL' ? selection.objective === 'protectLead' : ['score', 'scoreToWin', 'scoreToEqualize'].includes(selection.objective));
+    }
+    const leagueFixture = { ...awayFixture, phase: 'final' };
+    assert.equal(careerMoment(leagueFixture, { ...edition, format: 'league' }, special, {}).mode, 'normal', 'league never becomes a knockout final');
     const moment = createMatchMoment({ fixture: awayFixture, edition, careerSeed: seed,
       playerId: special.player.id, playerClubId: flamengo.id, position,
       effectiveAttributesSnapshot: { ...special.player.attributes }, strengths: { [flamengo.id]: 78, [river.id]: 76 },

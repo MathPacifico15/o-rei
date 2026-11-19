@@ -235,13 +235,20 @@ const strengthMap = (state: CareerState) => Object.fromEntries(clubs.map((club) 
 
 const playerNationalId = (state: CareerState) => `national-${countries.find((country) => country.name === state.player.nationality)?.code ?? 'PLAYER'}`;
 
-function careerMoment(fixture: Fixture, edition: CompetitionEdition, state: CareerState, strengths: Record<string, number>): MatchMoment {
+export function careerMoment(fixture: Fixture, edition: CompetitionEdition, state: CareerState, strengths: Record<string, number>): MatchMoment {
   const moment = createMatchMoment({ fixture, edition, careerSeed: state.seed,
     playerId: state.player.id, playerClubId: edition.competitionId === 'wc' ? playerNationalId(state) : state.player.clubId,
     position: state.player.position, effectiveAttributesSnapshot: { ...state.player.attributes }, strengths });
-  const majorFinal = fixture.phase === 'final' && ['wc', 'cwc', 'ucl', 'lib', 'uel', 'sula'].includes(edition.competitionId);
-  const compatible = state.player.position === 'GOL' || ['score', 'scoreToWin', 'scoreToEqualize'].includes(moment.objective);
-  return majorFinal && compatible ? { ...moment, mode: 'special3d' } : moment;
+  const knockoutDecider = (edition.format === 'knockout' || edition.format === 'external')
+    && (fixture.phase === 'semifinal' || fixture.phase === 'final');
+  if (!knockoutDecider) return moment;
+  if (state.player.position === 'GOL') return { ...moment, mode: 'special3d' };
+  // The current 3D scene is a shot by the player, so create a scoring
+  // opportunity rather than mislabeling a goal as an assist.
+  const own = fixture.homeId === moment.playerClubId ? moment.score.home : moment.score.away;
+  const opponent = fixture.homeId === moment.playerClubId ? moment.score.away : moment.score.home;
+  const objective = own === opponent ? 'scoreToWin' : own + 1 === opponent ? 'scoreToEqualize' : 'score';
+  return { ...moment, mode: 'special3d', objective, sceneTemplateId: 'finish' };
 }
 
 function competitionParticipants(state: CareerState, competitionId: string): string[] {

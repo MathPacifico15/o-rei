@@ -6,6 +6,17 @@ try {
   const context = { version: 1, momentId: 'test:moment', fixtureId: 'test:fixture', date: '2026-12-31', seed: 123, minute: 87, homeGoals: 1, awayGoals: 1, finishing: 75, speed: 75, power: 75, playerId: 'player:1', avatar: { skin: '#ad7458', hair: '#201e1c', shirt: '#168450', shorts: '#14252f', socks: '#e9e5de', number: 9, name: 'Teste' } };
   const tick = (value) => { let state = value; for (let i = 0; i < 1000 && ['flightPass', 'flightReturn', 'flightCross', 'flightHeader', 'flightShot', 'replay'].includes(state.phase); i++) state = scene.stepSpecial(state, 1 / 120); return state; };
   const start = { ...scene.newCheckpoint(context), phase: 'pass' };
+  const moved = scene.stepWithBall(start);
+  assert.equal(moved.stepsTaken, 1);
+  assert.ok(Math.abs(moved.ball.z - (start.ball.z - .6)) < 1e-8);
+  assert.deepEqual(scene.parseCheckpoint(JSON.stringify(moved), context), moved);
+  assert.equal(scene.stepWithBall({ ...moved, stepsTaken: 3 }).stepsTaken, 3);
+  assert.equal(scene.stepWithBall({ ...moved, phase: 'flightPass' }).ball.z, moved.ball.z);
+  const legacyKickoff = { ...start, ball: { x: 0, y: scene.BALL_RADIUS, z: 8 } };
+  assert.equal(scene.parseCheckpoint(JSON.stringify(legacyKickoff), context).ball.z, start.ball.z, 'untouched old kickoff is migrated');
+  assert.equal(scene.parseCheckpoint(JSON.stringify({ ...legacyKickoff, phase: 'intro' }), context).ball.z, start.ball.z, 'untouched old introduction is migrated');
+  const oldInFlight = { ...legacyKickoff, phase: 'flightPass', velocity: { x: 0, y: 1, z: -12 } };
+  assert.equal(scene.parseCheckpoint(JSON.stringify(oldInFlight), context).ball.z, 8, 'in-flight checkpoint remains intact');
   const windup = scene.beginGesture(start, { x: 0, force: .8, curve: 0 });
   const beforeContact = scene.stepSpecial(windup, 1 / 120);
   assert.deepEqual(beforeContact.ball, start.ball, 'ball remains still while the kicking motion begins');
@@ -60,8 +71,9 @@ try {
   assert.equal(scene.beginGesture(start, { x: 0, force: .8, curve: 0 }).phase, 'flightPass');
   const passed = tick(scene.beginGesture(start, { x: 0, force: .8, curve: 0 }));
   assert.equal(passed.phase, 'shot', `pass outcome: ${passed.actions.join(',')}`);
+  assert.equal(passed.ball.z, start.ball.z, 'ball returns to the same stationary player after the pass');
   const outcomes = new Set(); const byAim = [];
-  for (const x of [-5, -4, -3.66, -3, -2, -1, 0, 1, 2, 3, 3.66, 4, 5]) {
+  for (const x of [-5, -4, -3.66, -3, -2, -1, 0, 1, 1.2, 2, 3, 3.66, 4, 5]) {
     const flight = scene.beginGesture(passed, { x, force: .9, curve: 0 });
     const ended = tick(flight);
     assert.ok(ended.phase === 'result' || ended.phase === 'pass');
@@ -87,8 +99,8 @@ try {
   const fast = { ...context, speed: 95 };
   assert.ok(scene.sceneModifiers(slow).passWindowMs < scene.sceneModifiers(fast).passWindowMs);
   const passWindowDifferentiates = [.3, .4, .5, .6, .7, .8, .9, 1].some((force) => {
-    const low = tick(scene.beginGesture({ ...scene.newCheckpoint(slow), phase: 'pass' }, { x: 0, force, curve: 0 }));
-    const high = tick(scene.beginGesture({ ...scene.newCheckpoint(fast), phase: 'pass' }, { x: 0, force, curve: 0 }));
+    const low = tick(scene.beginGesture({ ...scene.newCheckpoint(slow), phase: 'pass', ball: { x: 0, y: scene.BALL_RADIUS, z: -9 } }, { x: 0, force, curve: 0 }));
+    const high = tick(scene.beginGesture({ ...scene.newCheckpoint(fast), phase: 'pass', ball: { x: 0, y: scene.BALL_RADIUS, z: -9 } }, { x: 0, force, curve: 0 }));
     return low.phase !== 'shot' && high.phase === 'shot';
   });
   assert.ok(passWindowDifferentiates, 'speed must affect a playable pass boundary');
