@@ -51,9 +51,13 @@ try {
     await page.mouse.down(); await page.mouse.move(box.x + 85, box.y + 25); await page.mouse.up();
     await page.waitForTimeout(150);
     assert.notEqual(Number(await stage.getAttribute('data-camera-yaw')), buttonYaw, 'dragging empty pitch rotates the camera');
-    await page.getByRole('button', { name: 'AVANÇAR COM A BOLA' }).click();
+    const advanceX = Number(await stage.getAttribute('data-advance-x'));
+    const advanceY = Number(await stage.getAttribute('data-advance-y'));
+    if (viewport.width < 500) await page.touchscreen.tap(box.x + advanceX, box.y + advanceY);
+    else await page.mouse.click(box.x + advanceX, box.y + advanceY);
     const stepped = await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('o-rei:special3d:')).map(key => JSON.parse(localStorage.getItem(key))).find(value => value.stepsTaken === 1));
     assert.ok(stepped, 'controlled step is saved in the checkpoint');
+    assert.ok(Math.abs(stepped.advanceDestination.x - 1.7) < .1, 'click directs the player toward the selected point');
     await page.getByRole('button', { name: 'Sair e manter checkpoint' }).click();
     await page.reload();
     await page.getByRole('button', { name: /CONTINUAR CARREIRA/ }).click();

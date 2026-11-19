@@ -6,12 +6,14 @@ try {
   const context = { version: 1, momentId: 'test:moment', fixtureId: 'test:fixture', date: '2026-12-31', seed: 123, minute: 87, homeGoals: 1, awayGoals: 1, finishing: 75, speed: 75, power: 75, playerId: 'player:1', avatar: { skin: '#ad7458', hair: '#201e1c', shirt: '#168450', shorts: '#14252f', socks: '#e9e5de', number: 9, name: 'Teste' } };
   const tick = (value) => { let state = value; for (let i = 0; i < 1000 && ['flightPass', 'flightReturn', 'flightCross', 'flightHeader', 'flightShot', 'replay'].includes(state.phase); i++) state = scene.stepSpecial(state, 1 / 120); return state; };
   const start = { ...scene.newCheckpoint(context), phase: 'pass' };
-  const moved = scene.stepWithBall(start);
+  const moved = scene.stepWithBall(start, { x: 1, z: start.ball.z - 1 });
   assert.equal(moved.stepsTaken, 1);
-  assert.ok(Math.abs(moved.ball.z - (start.ball.z - .6)) < 1e-8);
+  assert.equal(moved.ball.x, 1);
+  assert.equal(moved.ball.z, start.ball.z - 1);
   assert.deepEqual(scene.parseCheckpoint(JSON.stringify(moved), context), moved);
-  assert.equal(scene.stepWithBall({ ...moved, stepsTaken: 3 }).stepsTaken, 3);
-  assert.equal(scene.stepWithBall({ ...moved, phase: 'flightPass' }).ball.z, moved.ball.z);
+  assert.strictEqual(scene.stepWithBall(moved, { x: 2, z: moved.ball.z }), moved, 'only one advance per moment');
+  assert.strictEqual(scene.stepWithBall(start, { x: 4, z: start.ball.z }), start, 'out-of-range targets are rejected');
+  assert.equal(scene.stepWithBall({ ...moved, phase: 'flightPass' }, { x: 2, z: moved.ball.z }).ball.z, moved.ball.z);
   const legacyKickoff = { ...start, ball: { x: 0, y: scene.BALL_RADIUS, z: 8 } };
   assert.equal(scene.parseCheckpoint(JSON.stringify(legacyKickoff), context).ball.z, start.ball.z, 'untouched old kickoff is migrated');
   assert.equal(scene.parseCheckpoint(JSON.stringify({ ...legacyKickoff, phase: 'intro' }), context).ball.z, start.ball.z, 'untouched old introduction is migrated');
@@ -81,6 +83,10 @@ try {
   const passed = tick(scene.beginGesture(start, { x: 0, force: .8, curve: 0 }));
   assert.equal(passed.phase, 'shot', `pass outcome: ${passed.actions.join(',')}`);
   assert.equal(passed.ball.z, start.ball.z, 'ball returns to the same stationary player after the pass');
+  const movedPass = tick(scene.beginGesture(moved, { x: 0, force: .8, curve: 0 }));
+  assert.equal(movedPass.phase, 'shot');
+  assert.equal(movedPass.ball.x, moved.ball.x);
+  assert.equal(movedPass.ball.z, moved.ball.z);
   const outcomes = new Set(); const byAim = [];
   for (const x of [-5, -4, -3.66, -3, -2, -1, 0, 1, 1.2, 2, 3, 3.66, 4, 5]) {
     const flight = scene.beginGesture(passed, { x, force: .9, curve: 0 });
@@ -98,6 +104,8 @@ try {
   for (const required of ['goal', 'saved', 'blocked', 'post', 'wide']) assert.ok(outcomes.has(required), `missing ${required}: ${[...outcomes]}`);
   const miss = tick(scene.beginGesture(start, { x: 5, force: .2, curve: 0 }));
   assert.equal(miss.phase, 'pass'); assert.equal(miss.attemptsUsed, 1);
+  const movedMiss = tick(scene.beginGesture(moved, { x: 5, force: .2, curve: 0 }));
+  assert.equal(movedMiss.stepsTaken, 1, 'retry does not grant a second advance');
   assert.equal(scene.parseCheckpoint(JSON.stringify(miss), context).attemptsUsed, 1);
   assert.throws(() => scene.parseCheckpoint(JSON.stringify(miss), { ...context, momentId: 'other' }), /incompatível/);
   assert.throws(() => scene.parseCheckpoint(JSON.stringify({ ...miss, ball: { x: Number.NaN, y: 0, z: 0 } }), context), /incompatível/);

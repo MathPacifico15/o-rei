@@ -7,7 +7,7 @@ export interface Vec3 { x: number; y: number; z: number }
 export interface Gesture { x: number; force: number; curve: number }
 export type SceneTemplate = 'pass-shot' | 'shot-block' | 'triangulation' | 'cross-header';
 export interface FrozenMoment { version: 1; momentId: string; fixtureId: string; date: string; seed: number; minute: number; homeGoals: number; awayGoals: number; finishing: number; heading?: number; speed: number; power: number; playerId: string; avatar: AvatarSpec; role?: 'outfield' | 'keeper'; sceneTemplateId?: SceneTemplate; maxAttempts?: 1 | 2; assistedRetry?: boolean }
-export interface SpecialCheckpoint { version: 1; context: FrozenMoment; phase: SpecialPhase; attemptsUsed: number; actions: ActionOutcome[]; ball: Vec3; velocity: Vec3; curve: number; elapsed: number; keeperX: number; keeperTarget: number; stepsTaken?: number; windupRemaining?: number; diveForce?: number; diveAt?: number; replayUntil?: number; result?: MatchMomentResult }
+export interface SpecialCheckpoint { version: 1; context: FrozenMoment; phase: SpecialPhase; attemptsUsed: number; actions: ActionOutcome[]; ball: Vec3; velocity: Vec3; curve: number; elapsed: number; keeperX: number; keeperTarget: number; stepsTaken?: number; advanceDestination?: { x: number; z: number }; windupRemaining?: number; diveForce?: number; diveAt?: number; replayUntil?: number; result?: MatchMomentResult }
 export interface MatchMomentResult { version: 1; momentId: string; fixtureId: string; attemptsUsed: number; actionResults: ActionOutcome[]; scoreDelta: { home: number; away: number }; scorerId?: string; assisterId?: string; outcome: ActionOutcome; completedAt: string }
 export const BALL_RADIUS = 0.11;
 export const GOAL_Z = -48;
@@ -43,10 +43,16 @@ export function startScene(checkpoint: SpecialCheckpoint): SpecialCheckpoint {
   const director = sceneDirector(checkpoint.context);
   return { ...checkpoint, phase: director.startPhase, velocity: director.template === 'cross-header' ? { x: 13, y: 4, z: -13 } : checkpoint.velocity };
 }
-/** A short controlled touch; it cannot be used during a flight or keeper action. */
-export function stepWithBall(checkpoint: SpecialCheckpoint): SpecialCheckpoint {
-  if (!['pass', 'shot'].includes(checkpoint.phase) || checkpoint.context.role === 'keeper' || (checkpoint.stepsTaken ?? 0) >= 3) return checkpoint;
-  return { ...checkpoint, stepsTaken: (checkpoint.stepsTaken ?? 0) + 1, ball: { ...checkpoint.ball, z: checkpoint.ball.z - .6 } };
+export const MAX_ADVANCE_DISTANCE = 3;
+/** One player-directed movement per moment; out-of-range targets are rejected. */
+export function stepWithBall(checkpoint: SpecialCheckpoint, destination: { x: number; z: number }): SpecialCheckpoint {
+  if (!['pass', 'shot'].includes(checkpoint.phase) || checkpoint.context.role === 'keeper' || (checkpoint.stepsTaken ?? 0) >= 1 || !Number.isFinite(destination.x) || !Number.isFinite(destination.z)) return checkpoint;
+  const distance = Math.hypot(destination.x - checkpoint.ball.x, destination.z - checkpoint.ball.z);
+  if (distance < .2 || distance > MAX_ADVANCE_DISTANCE || Math.abs(destination.x) > 29 || destination.z < -46 || destination.z > 47) return checkpoint;
+  return { ...checkpoint, stepsTaken: 1, advanceDestination: { ...destination }, ball: { ...checkpoint.ball, ...destination } };
+}
+function playerBallDestination(checkpoint: SpecialCheckpoint) {
+  return checkpoint.advanceDestination ?? { x: 0, z: sceneDirector(checkpoint.context).ballStart.z - (checkpoint.stepsTaken ?? 0) * .6 };
 }
 export function sceneModifiers(context: FrozenMoment) {
   const touchSkill = context.sceneTemplateId === 'cross-header' ? context.heading ?? context.finishing : context.finishing;
@@ -83,7 +89,7 @@ function result(checkpoint: SpecialCheckpoint, outcome: ActionOutcome): SpecialC
   const keeper = checkpoint.context.role === 'keeper';
   const won = outcome === 'goal' && !keeper || outcome === 'keeperCatch' && keeper;
   const attemptsUsed = checkpoint.attemptsUsed + (checkpoint.phase === 'flightShot' || checkpoint.phase === 'flightHeader' || checkpoint.phase === 'flightSave' || checkpoint.phase === 'keeperRead' || outcome !== 'received' ? 1 : 0);
-  if (!won && attemptsUsed < (checkpoint.context.maxAttempts ?? 2)) return { ...checkpoint, phase: sceneDirector(checkpoint.context).startPhase, attemptsUsed, actions, stepsTaken: 0, ball: sceneDirector(checkpoint.context).ballStart, velocity: sceneDirector(checkpoint.context).template === 'cross-header' ? { x: 13, y: 4, z: -13 } : { x: 0, y: 0, z: 0 }, curve: 0, elapsed: 0, keeperX: 0, keeperTarget: 0, diveForce: undefined, diveAt: undefined };
+  if (!won && attemptsUsed < (checkpoint.context.maxAttempts ?? 2)) return { ...checkpoint, phase: sceneDirector(checkpoint.context).startPhase, attemptsUsed, actions, ...(checkpoint.stepsTaken ? { advanceDestination: { x: sceneDirector(checkpoint.context).ballStart.x, z: sceneDirector(checkpoint.context).ballStart.z } } : {}), ball: sceneDirector(checkpoint.context).ballStart, velocity: sceneDirector(checkpoint.context).template === 'cross-header' ? { x: 13, y: 4, z: -13 } : { x: 0, y: 0, z: 0 }, curve: 0, elapsed: 0, keeperX: 0, keeperTarget: 0, diveForce: undefined, diveAt: undefined };
   const final: MatchMomentResult = { version: 1, momentId: checkpoint.context.momentId, fixtureId: checkpoint.context.fixtureId, attemptsUsed,
     actionResults: actions, scoreDelta: { home: won && !keeper ? 1 : 0, away: 0 }, outcome, completedAt: `${checkpoint.context.date}T23:59:00.000Z`,
     ...(won && !keeper ? { scorerId: checkpoint.context.playerId } : {}) };
@@ -138,9 +144,9 @@ export function stepSpecial(checkpoint: SpecialCheckpoint, dt: number): SpecialC
     return advanced;
   }
   if (checkpoint.phase === 'flightReturn') {
-    const destination = sceneDirector(checkpoint.context).ballStart.z - (checkpoint.stepsTaken ?? 0) * .6;
-    const reached = v.z > 0 ? b.z >= destination : b.z <= destination;
-    if (reached) return { ...advanced, phase: 'shot', ball: { x: 0, y: BALL_RADIUS, z: destination }, velocity: { x: 0, y: 0, z: 0 }, elapsed: 0, actions: [...checkpoint.actions, 'returned'] };
+    const destination = playerBallDestination(checkpoint);
+    const reached = v.z > 0 ? b.z >= destination.z : b.z <= destination.z;
+    if (reached) return { ...advanced, phase: 'shot', ball: { x: destination.x, y: BALL_RADIUS, z: destination.z }, velocity: { x: 0, y: 0, z: 0 }, elapsed: 0, actions: [...checkpoint.actions, 'returned'] };
     return elapsed > 3 ? result(advanced, 'intercepted') : advanced;
   }
   if (checkpoint.phase === 'flightPass') {
@@ -150,9 +156,9 @@ export function stepSpecial(checkpoint: SpecialCheckpoint, dt: number): SpecialC
     if (v.z > 0 ? b.z >= receiverZ : b.z <= receiverZ) {
       const radius = sceneModifiers(checkpoint.context).targetRadius;
       if (Math.abs(b.x) <= radius && b.y < 1.75 && elapsed * 1000 <= sceneModifiers(checkpoint.context).passWindowMs) {
-        const destination = sceneDirector(checkpoint.context).ballStart.z - (checkpoint.stepsTaken ?? 0) * .6;
+        const destination = playerBallDestination(checkpoint);
         const speed = 24;
-        return { ...advanced, phase: 'flightReturn', ball: { x: b.x, y: BALL_RADIUS, z: receiverZ }, velocity: { x: -b.x / Math.max(1, Math.abs(destination - receiverZ)) * speed, y: .8, z: Math.sign(destination - receiverZ) * speed }, windupRemaining: 1.6333333 * .35, elapsed: 0, actions: [...checkpoint.actions, 'received'] };
+        return { ...advanced, phase: 'flightReturn', ball: { x: b.x, y: BALL_RADIUS, z: receiverZ }, velocity: { x: (destination.x - b.x) / Math.max(1, Math.abs(destination.z - receiverZ)) * speed, y: .8, z: Math.sign(destination.z - receiverZ) * speed }, windupRemaining: 1.6333333 * .35, elapsed: 0, actions: [...checkpoint.actions, 'received'] };
       }
       return result(advanced, 'intercepted');
     }
@@ -178,7 +184,7 @@ export function parseCheckpoint(raw: string, context: FrozenMoment): SpecialChec
   const validVector = (v: Vec3 | undefined) => v && [v.x, v.y, v.z].every((n) => Number.isFinite(n) && Math.abs(n) < 1000);
   const validAction = (action: ActionOutcome) => ['received', 'returned', 'intercepted', 'goal', 'saved', 'blocked', 'post', 'wide', 'short', 'keeperCatch', 'keeperMiss'].includes(action);
   const validResult = (result: MatchMomentResult | undefined) => result?.version === 1 && result.momentId === context.momentId && result.fixtureId === context.fixtureId && result.attemptsUsed === value.attemptsUsed && result.attemptsUsed >= 1 && validAction(result.outcome) && (keeper ? ['keeperCatch', 'keeperMiss', 'intercepted', 'short'].includes(result.outcome) : ['goal', 'saved', 'blocked', 'post', 'wide', 'intercepted', 'short'].includes(result.outcome)) && Array.isArray(result.actionResults) && result.actionResults.every(validAction) && result.actionResults.at(-1) === result.outcome && JSON.stringify(result.actionResults) === JSON.stringify(value.actions) && result.scoreDelta?.home === (!keeper && result.outcome === 'goal' ? 1 : 0) && result.scoreDelta?.away === 0 && result.completedAt === `${context.date}T23:59:00.000Z` && (result.scorerId === undefined || !keeper && result.outcome === 'goal' && result.scorerId === context.playerId);
-  if (value?.version !== 1 || value.context?.momentId !== context.momentId || value.context?.fixtureId !== context.fixtureId || value.context?.seed !== context.seed || (value.context?.role ?? 'outfield') !== (context.role ?? 'outfield') || playableSceneTemplate(value.context) !== playableSceneTemplate(context) || !validPhases.includes(value.phase) || !Number.isInteger(value.attemptsUsed) || value.attemptsUsed < 0 || value.attemptsUsed > (context.maxAttempts ?? 2) || (value.stepsTaken !== undefined && (!Number.isInteger(value.stepsTaken) || value.stepsTaken < 0 || value.stepsTaken > 3)) || !validVector(value.ball) || !validVector(value.velocity) || !Number.isFinite(value.curve) || Math.abs(value.curve) > 1 || (value.windupRemaining !== undefined && (!Number.isFinite(value.windupRemaining) || value.windupRemaining < 0 || value.windupRemaining > 1.2 || (value.windupRemaining > 0 && !['flightPass', 'flightReturn', 'flightShot', 'flightHeader', 'flightDistribution'].includes(value.phase)))) || !Number.isFinite(value.elapsed) || value.elapsed < 0 || value.elapsed > 6 || !Number.isFinite(value.keeperX) || !Number.isFinite(value.keeperTarget) || (value.diveForce !== undefined && (!Number.isFinite(value.diveForce) || value.diveForce < .2 || value.diveForce > 1)) || (value.diveAt !== undefined && (!Number.isFinite(value.diveAt) || value.diveAt < 0 || value.diveAt > 6)) || !Array.isArray(value.actions) || value.actions.length > (context.maxAttempts ?? 2) * 3 || !value.actions.every(validAction) || (value.phase === 'replay' && (!Number.isFinite(value.replayUntil) || (value.replayUntil ?? 0) < 0 || (value.replayUntil ?? 0) > 2)) || (['replay', 'result'].includes(value.phase) && !validResult(value.result))) throw new Error('Checkpoint 3D incompatível');
+  if (value?.version !== 1 || value.context?.momentId !== context.momentId || value.context?.fixtureId !== context.fixtureId || value.context?.seed !== context.seed || (value.context?.role ?? 'outfield') !== (context.role ?? 'outfield') || playableSceneTemplate(value.context) !== playableSceneTemplate(context) || !validPhases.includes(value.phase) || !Number.isInteger(value.attemptsUsed) || value.attemptsUsed < 0 || value.attemptsUsed > (context.maxAttempts ?? 2) || (value.stepsTaken !== undefined && (!Number.isInteger(value.stepsTaken) || value.stepsTaken < 0 || value.stepsTaken > 3)) || (value.advanceDestination !== undefined && (!Number.isFinite(value.advanceDestination.x) || !Number.isFinite(value.advanceDestination.z) || Math.abs(value.advanceDestination.x) > 29 || value.advanceDestination.z < -46 || value.advanceDestination.z > 47)) || !validVector(value.ball) || !validVector(value.velocity) || !Number.isFinite(value.curve) || Math.abs(value.curve) > 1 || (value.windupRemaining !== undefined && (!Number.isFinite(value.windupRemaining) || value.windupRemaining < 0 || value.windupRemaining > 1.2 || (value.windupRemaining > 0 && !['flightPass', 'flightReturn', 'flightShot', 'flightHeader', 'flightDistribution'].includes(value.phase)))) || !Number.isFinite(value.elapsed) || value.elapsed < 0 || value.elapsed > 6 || !Number.isFinite(value.keeperX) || !Number.isFinite(value.keeperTarget) || (value.diveForce !== undefined && (!Number.isFinite(value.diveForce) || value.diveForce < .2 || value.diveForce > 1)) || (value.diveAt !== undefined && (!Number.isFinite(value.diveAt) || value.diveAt < 0 || value.diveAt > 6)) || !Array.isArray(value.actions) || value.actions.length > (context.maxAttempts ?? 2) * 3 || !value.actions.every(validAction) || (value.phase === 'replay' && (!Number.isFinite(value.replayUntil) || (value.replayUntil ?? 0) < 0 || (value.replayUntil ?? 0) > 2)) || (['replay', 'result'].includes(value.phase) && !validResult(value.result))) throw new Error('Checkpoint 3D incompatível');
   // Migrate only an untouched pre-update kick-off; in-flight attempts and
   // recorded outcomes must never be rewritten during a restore.
   const untouchedLegacyKickoff = playableSceneTemplate(context) === 'pass-shot' && (value.phase === 'pass' || value.phase === 'intro')

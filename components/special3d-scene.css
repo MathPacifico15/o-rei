@@ -1,4 +1,4 @@
-.special3d-overlay{position:fixed;inset:0;z-index:9999;background:#081017ed;display:grid;place-items:center;padding:12px;overflow:auto;color:#f4f1e7;font-family:Arial,sans-serif}
+.special3d-overlay{position:fixed;inset:0;z-index:9999;background:#081017ed;display:grid;place-items:start center;padding:12px;overflow:auto;color:#f4f1e7;font-family:Arial,sans-serif}
 .special3d-shell{width:min(100%,1060px);background:#101d25;border:1px solid #476051;border-radius:16px;box-shadow:0 20px 70px #0009;overflow:hidden}
 .special3d-shell>header{display:flex;justify-content:space-between;align-items:start;gap:15px;padding:16px 20px;background:#132630}
 .special3d-shell small{color:#e1bb67;letter-spacing:.13em;font-size:11px;font-weight:800}.special3d-shell h2{font-size:24px;margin:5px 0}.special3d-shell p{margin:5px 0;color:#d9e2df}
