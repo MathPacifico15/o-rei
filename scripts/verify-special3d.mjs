@@ -6,6 +6,12 @@ try {
   const context = { version: 1, momentId: 'test:moment', fixtureId: 'test:fixture', date: '2026-12-31', seed: 123, minute: 87, homeGoals: 1, awayGoals: 1, finishing: 75, speed: 75, power: 75, playerId: 'player:1', avatar: { skin: '#ad7458', hair: '#201e1c', shirt: '#168450', shorts: '#14252f', socks: '#e9e5de', number: 9, name: 'Teste' } };
   const tick = (value) => { let state = value; for (let i = 0; i < 1000 && ['flightPass', 'flightReturn', 'flightCross', 'flightHeader', 'flightShot', 'replay'].includes(state.phase); i++) state = scene.stepSpecial(state, 1 / 120); return state; };
   const start = { ...scene.newCheckpoint(context), phase: 'pass' };
+  const windup = scene.beginGesture(start, { x: 0, force: .8, curve: 0 });
+  const beforeContact = scene.stepSpecial(windup, 1 / 120);
+  assert.deepEqual(beforeContact.ball, start.ball, 'ball remains still while the kicking motion begins');
+  assert.ok(beforeContact.windupRemaining < windup.windupRemaining);
+  assert.deepEqual(scene.parseCheckpoint(JSON.stringify(beforeContact), context), beforeContact, 'windup survives reload');
+  assert.throws(() => scene.parseCheckpoint(JSON.stringify({ ...beforeContact, windupRemaining: 3 }), context));
   assert.deepEqual(scene.newCheckpoint(context), scene.newCheckpoint(context));
   assert.notEqual(scene.seedValue(context.seed, 1), scene.seedValue(context.seed, 2));
   assert.equal(scene.sceneSeed(123, 'season:2026', 'moment:a'), scene.sceneSeed(123, 'season:2026', 'moment:a'));

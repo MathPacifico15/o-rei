@@ -9,6 +9,8 @@ const { enterDatedSeason } = await dataServer.ssrLoadModule('/game/calendar-care
 const { createCompetitionEdition } = await dataServer.ssrLoadModule('/game/calendar-fixtures.ts');
 const { createMatchMoment } = await dataServer.ssrLoadModule('/game/match-moments.ts');
 const { decodeSave } = await dataServer.ssrLoadModule('/game/persistence.ts');
+const { exportCareerBackup, importCareerBackup, pendingSpecialContext } = await dataServer.ssrLoadModule('/game/special3d-backup.ts');
+const { newCheckpoint, startScene, beginGesture } = await dataServer.ssrLoadModule('/game/special3d.ts');
 const flamengo = clubs.find((item) => item.name === 'Flamengo');
 const river = clubs.find((item) => item.name === 'River Plate');
 assert.ok(flamengo && river);
@@ -47,6 +49,27 @@ const flow = { screen: 'career', lastResult: null, event: null, eventQueue: [], 
   seasonConsequences: [], upgradeReady: false, activeGame: null, gameAttempt: 0, finalQueue: [], celebration: null };
 const save = JSON.stringify({ version: 8, career, flow });
 decodeSave(save);
+
+// The portable file must carry the exact pending gesture, and reject another fixture.
+const memoryStorage = () => {
+  const entries = new Map();
+  return { getItem: (key) => entries.get(key) ?? null, setItem: (key, value) => entries.set(key, String(value)), removeItem: (key) => entries.delete(key) };
+};
+const source = memoryStorage();
+source.setItem('o-rei-career', save);
+const frozen = pendingSpecialContext(career);
+assert.ok(frozen);
+const pending = beginGesture(startScene(newCheckpoint(frozen)), { x: 0, force: .8, curve: 0 });
+const checkpointKey = `o-rei:special3d:${frozen.momentId}`;
+source.setItem(checkpointKey, JSON.stringify(pending));
+const portable = exportCareerBackup(source);
+const destination = memoryStorage();
+importCareerBackup(destination, portable);
+assert.deepEqual(JSON.parse(destination.getItem(checkpointKey)), pending);
+const invalid = JSON.parse(portable);
+invalid.special3dCheckpoint.context.fixtureId = 'other-fixture';
+assert.throws(() => importCareerBackup(destination, JSON.stringify(invalid)));
+assert.deepEqual(JSON.parse(destination.getItem(checkpointKey)), pending);
 
 const server = await createServer({ configFile: 'vite.local.config.ts', server: { host: '127.0.0.1', port: 4195, strictPort: true } });
 await server.listen();

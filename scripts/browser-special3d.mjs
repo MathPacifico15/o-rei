@@ -65,6 +65,8 @@ try {
     const horizontalOverflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
     assert.deepEqual(errors, []);
     assert.equal(await page.locator('.special3d-result').count() > 0, true, 'moment resolves through play');
+    if (label.includes('GOL')) assert.match(await page.locator('.special3d-overlay header').innerText(), /2 × 1/, 'the live scoreboard includes the goal');
+    assert.ok(Number(await page.locator('.special3d-stage').getAttribute('data-replay-frames')) > 0, 'the replay contains recorded simulation frames');
     assert.equal(horizontalOverflow, false, 'no horizontal overflow');
     if (viewport.width < 500) {
       await page.getByRole('button', { name: 'REINICIAR PROVA' }).tap();
