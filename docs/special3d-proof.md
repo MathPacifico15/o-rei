@@ -17,7 +17,16 @@ O renderizador escolhido é **Three.js 0.187 / WebGL2** por funcionar com o Reac
 - Passo físico fixo de 1/120 s com render interpolado, gravidade, quique, atrito e efeito. Defensor e bloqueador têm trajetórias curtas determinísticas. Recepção/interceptação, bloqueio, goleiro com reação e deslocamento finitos, trave, gol e fora têm causas geométricas testáveis. O jogo não escolhe o resultado após o gesto.
 - No máximo duas tentativas, com placar/minuto congelados. A semente do lance usa domínio `special3d`, temporada e ID estável, sem consumir a sequência aleatória da loja ou de eventos. `MatchMomentResult` v1 inclui `momentId`, `fixtureId`, tentativas, ações, variação de placar, autor do gol quando aplicável, desfecho e data. Checkpoint v1 salvo durante voo e nas transições; recarga pausa antes de continuar. Replay tem limite de 2 s e botão para pular.
 - Pausa na perda de foco, aba oculta, rotação e `pointercancel`. Qualidade baixa mantém a cena 3D, reduz sombras, torcida e resolução. Texto comunica os desfechos e o áudio permanece opcional/não implementado.
-- Esta prova é **de jogador de linha**. O botão fica indisponível para `GOL`, pois a posição requer gesto e cena próprios.
+- Existe também um fluxo experimental próprio para goleiro, com reposição e defesa. Ele ainda precisa de calibração visual e teste físico antes de ser considerado concluído.
+
+### Atualização: modelo, bola e laboratório
+
+- O modelo aprovado e os 13 clipes são usados na cena; `public/models/bola-futebol.glb` é a bola com painéis. Os 13 GLBs de animação e a bola somam 2.960.304 bytes em disco, sem compressão de transporte. A bola foi criada para o projeto; os movimentos Mixamo foram fornecidos pelo usuário. As condições de uso e distribuição dos recursos Mixamo ainda devem ser verificadas antes de publicação; não se presume uma licença específica.
+- O laboratório `preview/laboratorio-animacoes.html` permite examinar os movimentos com trajetórias visuais da bola; essas trajetórias são demonstrações e não substituem a física da partida.
+- A cena espera as animações carregarem antes de iniciar ou retomar a jogada. A posição visual do atleta é corrigida para reduzir interseção com o chão. A bola da partida continua seguindo o motor físico; o contato exato com pés, cabeça e mãos ainda requer calibração.
+- O checkpoint da cena é armazenado no navegador separado do envelope da carreira; ainda não está comprovada sua transferência por exportação/importação ou sincronização de conta. Não apagar os dados locais durante uma jogada pendente.
+- Na atualização, o teste automatizado de navegador percorreu as quatro famílias em 1365×900 e 390×844 emulado, sem erros de página ou rolagem horizontal. O primeiro canvas levou 4,0 s e 2,6 s respectivamente; feedback de teclado: 38 ms e 35 ms. Os recursos de desenvolvimento totalizaram 9.873.893 bytes no teste, que também alternou qualidade. São resultados de Chrome headless, não medições em celular físico nem revisão visual final do usuário. O build local gerou chunk 3D de 664,71 kB (169,44 kB gzip), sem contar os modelos.
+- Os demais números da tabela abaixo são registros anteriores.
 
 ## Limites que impedem o aceite
 

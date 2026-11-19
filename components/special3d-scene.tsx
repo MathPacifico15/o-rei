@@ -9,7 +9,8 @@ import './special3d-scene.css';
 
 type Rig = { root: THREE.Group; leftLeg: THREE.Bone; rightLeg: THREE.Bone; leftKnee: THREE.Bone; rightKnee: THREE.Bone; leftArm: THREE.Bone; rightArm: THREE.Bone; leftElbow: THREE.Bone; rightElbow: THREE.Bone; torso: THREE.Bone; head: THREE.Bone };
 type Motion = 'idle' | 'run' | 'receive' | 'pass' | 'shot' | 'header' | 'celebrate' | 'dive';
-type CartoonRig = { mixer: THREE.AnimationMixer; actions: Map<string, THREE.AnimationAction>; current?: string };
+type CartoonRig = { mixer: THREE.AnimationMixer; model: THREE.Object3D; actions: Map<string, THREE.AnimationAction>; current?: string; floorOffset?: number };
+const cartoonBounds = new THREE.Box3();
 function animateCartoon(rig: CartoonRig | undefined, clip: string | undefined, delta: number) {
   if (!rig) return;
   if (clip !== rig.current) {
@@ -20,6 +21,15 @@ function animateCartoon(rig: CartoonRig | undefined, clip: string | undefined, d
     rig.current = clip;
   }
   rig.mixer.update(delta);
+  rig.model.position.y = 0;
+  rig.model.updateWorldMatrix(true, true);
+  rig.model.traverse((object) => { if (object instanceof THREE.SkinnedMesh) object.skeleton.update(); });
+  cartoonBounds.setFromObject(rig.model, true);
+  if (Number.isFinite(cartoonBounds.min.y)) {
+    if (rig.floorOffset === undefined) rig.floorOffset = cartoonBounds.min.y;
+    const airborne = clip === 'cabecada' || clip === 'comemoracao-salto' || clip === 'comemoracao-capoeira' || clip === 'goleiro-mergulho' || clip === 'goleiro-encaixe-2';
+    rig.model.position.y = airborne ? Math.max(-rig.floorOffset, -cartoonBounds.min.y) : -cartoonBounds.min.y;
+  }
 }
 const animationNames = ['corrida', 'passe', 'chute-corrida', 'chute-penalti', 'cabecada', 'dominio-1', 'dominio-2', 'comemoracao-capoeira', 'comemoracao-danca', 'comemoracao-salto', 'goleiro-encaixe-1', 'goleiro-encaixe-2', 'goleiro-mergulho'] as const;
 function animateRig(actor: Rig, motion: Motion, seconds: number, dt: number) {
@@ -128,11 +138,15 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
   const [paused, setPaused] = useState(() => checkpoint.phase !== 'intro' && checkpoint.phase !== 'result'); const pausedRef = useRef(paused); const [quality, setQuality] = useState<'high' | 'low'>('high'); const [unsupported, setUnsupported] = useState(false);
   const [fps, setFps] = useState(0); const [aim, setAim] = useState(0); const [force, setForce] = useState(.9); const curve = 0; const [gesture, setGesture] = useState<{ x: number; y: number; forcePct: number; points: Array<{ x: number; y: number }> } | null>(null);
   const [message, setMessage] = useState('A câmera apresenta seu atleta. O tutorial pausa antes do primeiro gesto.');
+  const [animationStatus, setAnimationStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const animationsReady = useRef(false);
   const persist = useCallback((next: SpecialCheckpoint) => { state.current = next; setCheckpoint(next); try { localStorage.setItem(CHECKPOINT_PREFIX + context.momentId, JSON.stringify(next)); } catch { pausedRef.current = true; setPaused(true); setMessage('Não foi possível salvar a jogada. Libere espaço antes de continuar.'); } }, [context.momentId]);
   useEffect(() => { const pause = () => { pausedRef.current = true; setPaused(true); dragging.current = false; setGesture(null); try { localStorage.setItem(CHECKPOINT_PREFIX + context.momentId, JSON.stringify(state.current)); } catch { setMessage('Não foi possível salvar a jogada. Libere espaço antes de continuar.'); } }; const hidden = () => { if (document.hidden) pause(); }; document.addEventListener('visibilitychange', hidden); window.addEventListener('blur', pause); window.addEventListener('orientationchange', pause); return () => { document.removeEventListener('visibilitychange', hidden); window.removeEventListener('blur', pause); window.removeEventListener('orientationchange', pause); }; }, [context.momentId]);
   useEffect(() => {
     if (!canvas.current) return;
     canvas.current.dataset.animationStatus = 'loading';
+    animationsReady.current = false;
+    queueMicrotask(() => setAnimationStatus('loading'));
     let renderer: THREE.WebGLRenderer;
     try { renderer = new THREE.WebGLRenderer({ antialias: quality === 'high', powerPreference: quality === 'low' ? 'low-power' : 'high-performance' }); } catch { queueMicrotask(() => setUnsupported(true)); return; }
     rendererRef.current = renderer; renderer.setPixelRatio(Math.min(devicePixelRatio, quality === 'low' ? 1 : 1.6)); renderer.shadowMap.enabled = quality === 'high'; renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -200,11 +214,18 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
           action.clampWhenFinished = name !== 'corrida';
           actions.set(name, action);
         }
-        cartoonRigs[index] = { mixer, actions };
+        cartoonRigs[index] = { mixer, model, actions };
       });
       if (canvas.current) canvas.current.dataset.animationStatus = 'ready';
-    }).catch(() => { if (!disposed) { if (canvas.current) canvas.current.dataset.animationStatus = 'error'; setMessage('Não foi possível carregar as animações. A cena continua com o atleta provisório.'); } });
+      animationsReady.current = true;
+      setAnimationStatus('ready');
+    }).catch(() => { if (!disposed) { if (canvas.current) canvas.current.dataset.animationStatus = 'error'; setAnimationStatus('error'); setMessage('Não foi possível carregar as animações. Saia e tente novamente; sua jogada ficará salva.'); } });
     const ball = new THREE.Mesh(new THREE.SphereGeometry(.11, 20, 14), new THREE.MeshStandardMaterial({ color: '#f8f6ed', roughness: .75 })); ball.castShadow = true; scene.add(ball); ballRef.current = ball;
+    loader.load('/models/bola-futebol.glb', (gltf) => {
+      if (disposed) return;
+      gltf.scene.traverse((object) => { if (object instanceof THREE.Mesh) object.castShadow = true; });
+      ball.add(gltf.scene); ball.material.visible = false; ball.castShadow = false;
+    }, undefined, () => { if (!disposed) setMessage('Não foi possível carregar a bola; usando a bola provisória.'); });
     const resize = () => { if (!canvas.current) return; const width = canvas.current.clientWidth, height = canvas.current.clientHeight; if (!width || !height) return; camera.aspect = width / height; camera.updateProjectionMatrix(); renderer.setSize(width, height); };
     const observer = new ResizeObserver(resize); observer.observe(canvas.current); resize();
     const contextLost = (event: Event) => { event.preventDefault(); pausedRef.current = true; setPaused(true); saveFrame(state.current); setMessage('Gráficos pausados. Recarregue a página para restaurar a cena sem perder a tentativa.'); };
@@ -213,7 +234,7 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
     const saveFrame = (next: SpecialCheckpoint) => { try { localStorage.setItem(CHECKPOINT_PREFIX + context.momentId, JSON.stringify(next)); } catch { pausedRef.current = true; setPaused(true); setMessage('Não foi possível salvar a jogada. Libere espaço antes de continuar.'); } };
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop); const delta = Math.min((now - last) / 1000, .1); last = now;
-      if (!pausedRef.current) {
+      if (!pausedRef.current && animationsReady.current) {
         accumulator += delta;
         while (accumulator >= 1 / 120) { const previous = state.current; const next = stepSpecial(previous, 1 / 120); prior = previous; state.current = next; accumulator -= 1 / 120;
           if (next.phase !== previous.phase || next.actions.length !== previous.actions.length) { setCheckpoint(next); setMessage(next.phase === 'keeperRead' ? 'Reposição recebida. Observe o cruzamento e escolha seu mergulho.' : next.phase === 'header' ? 'O cruzamento chegou. Arraste da bola para cabecear.' : next.actions.length > previous.actions.length ? labels[next.actions.at(-1)!] : next.phase === 'shot' ? 'Passe recebido. Arraste da bola para finalizar.' : next.phase === 'result' ? labels[next.result?.outcome ?? 'short'] : ''); saveFrame(next); }
@@ -221,6 +242,14 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
         if (now - lastSave > 400) { lastSave = now; if (state.current.phase.startsWith('flight') || state.current.phase === 'keeperRead') saveFrame(state.current); }
       }
       const current = state.current; const alpha = Math.min(1, accumulator * 120); ball.position.set(THREE.MathUtils.lerp(prior.ball.x, current.ball.x, alpha), THREE.MathUtils.lerp(prior.ball.y, current.ball.y, alpha), THREE.MathUtils.lerp(prior.ball.z, current.ball.z, alpha));
+      // No passe em profundidade, o atleta acompanha a jogada até o local
+      // da recepção; a física do lance continua sendo a fonte do resultado.
+      if (!goalkeeper && director.template === 'pass-shot') {
+        const reached = ['shot', 'flightShot', 'replay', 'result'].includes(current.phase);
+        const progress = current.phase === 'flightPass' ? THREE.MathUtils.clamp((director.ballStart.z - current.ball.z) / (director.ballStart.z + 12), 0, 1) : reached ? 1 : 0;
+        athlete.root.position.z = THREE.MathUtils.lerp(director.athleteZ, -11.3, progress);
+      }
+      if (!goalkeeper) athlete.root.rotation.y = current.phase === 'intro' || current.phase === 'result' ? 0 : Math.PI;
       if (goalkeeper) athlete.root.position.x = THREE.MathUtils.lerp(prior.keeperX, current.keeperX, alpha);
       else keeper.root.position.x = THREE.MathUtils.lerp(prior.keeperX, current.keeperX, alpha);
       defender.root.position.x = goalkeeper ? 2 + seedValue(context.seed, 42) * 1.2 : 1.1 + seedValue(context.seed, 2) * 2.2 + Math.sin(current.elapsed * 2) * .25;
@@ -258,11 +287,11 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
       athlete.root.rotation.z = goalkeeper && current.phase === 'flightSave' ? -Math.sign(current.keeperTarget) * .24 : 0;
       const attacking = ['shot', 'flightShot', 'header', 'flightHeader', 'replay', 'result'].includes(current.phase);
       const target = goalkeeper ? new THREE.Vector3(0, 1.2, current.phase === 'keeperDistribution' || current.phase === 'flightDistribution' ? -20 : -37)
-        : current.phase === 'result' ? new THREE.Vector3(0, 1.05, director.athleteZ)
+        : current.phase === 'result' ? new THREE.Vector3(0, 1.05, athlete.root.position.z)
           : attacking ? new THREE.Vector3(0, 1.2, Math.max(-45, current.ball.z - 10)) : new THREE.Vector3(0, 1, director.athleteZ - 18);
       if (!dragging.current) { if (goalkeeper) camera.position.lerp(new THREE.Vector3(0, current.phase === 'keeperRead' || current.phase === 'flightSave' ? 6 : 8, -54), .035);
         else if (current.phase === 'intro') camera.position.lerp(new THREE.Vector3(3, 7, director.cameraZ), .018);
-        else if (current.phase === 'result') camera.position.lerp(new THREE.Vector3(1.8, 3.1, director.athleteZ + 5), .1);
+        else if (current.phase === 'result') camera.position.lerp(new THREE.Vector3(1.8, 3.1, athlete.root.position.z + 5), .1);
         else if (attacking) camera.position.lerp(new THREE.Vector3(0, 6, Math.max(-32, current.ball.z + 17)), .055);
         else camera.position.lerp(new THREE.Vector3(0, 7, director.cameraZ), .03);
         camera.lookAt(target); }
@@ -275,11 +304,11 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
     raf = requestAnimationFrame(loop);
     return () => { disposed = true; cancelAnimationFrame(raf); observer.disconnect(); renderer.domElement.removeEventListener('webglcontextlost', contextLost); renderer.dispose(); renderer.domElement.remove(); scene.traverse((object) => { if (object instanceof THREE.Mesh) { object.geometry.dispose(); const materials = Array.isArray(object.material) ? object.material : [object.material]; for (const material of materials) { if (material instanceof THREE.MeshBasicMaterial && material.map) material.map.dispose(); material.dispose(); } } }); rendererRef.current = null; cameraRef.current = null; };
   }, [context, goalkeeper, quality]);
-  const take = useCallback((input: Gesture) => { if (pausedRef.current) return; const next = beginGesture(state.current, input); if (next !== state.current) { persist(next); setMessage(next.phase === 'flightSave' ? 'Mergulho iniciado. Acompanhe o cruzamento.' : 'A bola está em jogo.'); } }, [persist]);
+  const take = useCallback((input: Gesture) => { if (pausedRef.current || !animationsReady.current) return; const next = beginGesture(state.current, input); if (next !== state.current) { persist(next); setMessage(next.phase === 'flightSave' ? 'Mergulho iniciado. Acompanhe o cruzamento.' : 'A bola está em jogo.'); } }, [persist]);
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => { if (pausedRef.current || !['pass', 'shot', 'header', 'keeperDistribution', 'keeperRead'].includes(state.current.phase)) return; const rect = event.currentTarget.getBoundingClientRect(); const x = event.clientX - rect.left, y = event.clientY - rect.top; const origin = ballScreen.current; if (!origin || Math.hypot(x - origin.x, y - origin.y) > Math.max(44, rect.width * .075)) { setMessage(state.current.phase === 'keeperRead' ? 'Comece o mergulho sobre seu goleiro.' : 'Comece o gesto sobre a bola.'); return; } dragging.current = true; event.currentTarget.setPointerCapture(event.pointerId); setGesture({ x, y, forcePct: 0, points: [{ x, y }] }); };
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => { if (!gesture) return; const rect = event.currentTarget.getBoundingClientRect(); const x = event.clientX - rect.left, y = event.clientY - rect.top; setGesture({ ...gesture, forcePct: Math.min(100, Math.round(Math.hypot(x - gesture.x, y - gesture.y) / (rect.height * .45) * 100)), points: [...gesture.points.slice(-12), { x, y }] }); };
   const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => { if (!gesture) return; const rect = event.currentTarget.getBoundingClientRect(); const endX = event.clientX - rect.left, endY = event.clientY - rect.top; const dx = endX - gesture.x, dy = endY - gesture.y; const middle = gesture.points[Math.floor(gesture.points.length / 2)] ?? { x: gesture.x, y: gesture.y }; const bend = middle.x - (gesture.x + endX) / 2; dragging.current = false; setGesture(null); if (Math.hypot(dx, dy) < 25 || !cameraRef.current) return; const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(endX / rect.width * 2 - 1, 1 - endY / rect.height * 2), cameraRef.current); const phase = state.current.phase; const planeZ = phase === 'pass' ? -12 : phase === 'keeperDistribution' ? -19 : phase === 'keeperRead' ? -46.7 : -48; const target = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -planeZ), new THREE.Vector3()); if (!target) return; take({ x: Math.max(-5, Math.min(5, goalkeeper ? -target.x : target.x)), force: Math.min(1, Math.hypot(dx, dy) / (rect.height * .45)), curve: Math.max(-1, Math.min(1, bend / rect.width * 7)) }); };
-  const start = () => { pausedRef.current = false; setPaused(false); persist(startScene(state.current)); setMessage(goalkeeper ? 'Comece na bola e distribua ao companheiro. Depois observe o cruzamento e encaixe.' : director.template === 'cross-header' ? 'Acompanhe o cruzamento. Quando chegar à sua cabeça, escolha o canto.' : director.template === 'shot-block' ? 'Chute pela abertura entre o bloqueador e o goleiro.' : director.template === 'triangulation' ? 'Toque para o companheiro, receba a tabela e finalize.' : 'Comece na bola e arraste até o companheiro. Depois finalize.'); };
+  const start = () => { if (animationStatus !== 'ready') return; pausedRef.current = false; setPaused(false); persist(startScene(state.current)); setMessage(goalkeeper ? 'Comece na bola e distribua ao companheiro. Depois observe o cruzamento e encaixe.' : director.template === 'cross-header' ? 'Acompanhe o cruzamento. Quando chegar à sua cabeça, escolha o canto.' : director.template === 'shot-block' ? 'Chute pela abertura entre o bloqueador e o goleiro.' : director.template === 'triangulation' ? 'Toque para o companheiro, receba a tabela e finalize.' : 'Comece na bola e arraste até o companheiro. Depois finalize.'); };
   const exit = () => onClose(state.current.phase === 'result' ? state.current.result : undefined);
   useEffect(() => { const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { pausedRef.current = true; setPaused(true); } if (event.key === 'ArrowLeft') setAim((value) => Math.max(-4, value - .4)); if (event.key === 'ArrowRight') setAim((value) => Math.min(4, value + .4)); if (event.key === 'ArrowUp') setForce((value) => Math.min(1, value + .05)); if (event.key === 'ArrowDown') setForce((value) => Math.max(.2, value - .05)); if (event.key === ' ' && !pausedRef.current && ['pass', 'shot', 'header', 'keeperDistribution', 'keeperRead'].includes(state.current.phase)) { event.preventDefault(); take({ x: aim, force, curve }); } }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [aim, force, curve, take]);
   const active = ['pass', 'shot', 'header', 'keeperDistribution', 'keeperRead'].includes(checkpoint.phase); const modifiers = sceneModifiers(context);
@@ -295,8 +324,8 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
     <div className="special3d-stage" ref={canvas} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={() => { dragging.current = false; setGesture(null); pausedRef.current = true; setPaused(true); }}>
       {gesture && <svg className="special3d-preview" aria-hidden="true"><polyline points={gesture.points.map((point) => `${point.x},${point.y}`).join(' ')} fill="none" stroke="#e1b85f" strokeWidth="3" strokeDasharray="8 6" /><text x="12" y="28" fill="#fff" fontSize="18" fontWeight="700">Força {gesture.forcePct}%</text></svg>}
       {unsupported && <div className="special3d-fallback" role="alert">Este aparelho não oferece WebGL2. A jogada está preservada; use um navegador com aceleração gráfica para continuar.</div>}
-      {!unsupported && checkpoint.phase === 'intro' && <div className="special3d-intro"><b>O lance é seu.</b><p>{goalkeeper ? `Reponha a bola ao companheiro. Depois acompanhe o cruzamento e mergulhe para encaixar. Você tem ${attemptsAllowed} ${attemptsAllowed === 1 ? 'tentativa' : 'tentativas'}.` : director.template === 'cross-header' ? `Acompanhe a bola cruzada e cabeceie. Você tem até ${attemptsAllowed} ${attemptsAllowed === 1 ? 'tentativa' : 'tentativas'}; o gol depende do seu gesto.` : director.template === 'shot-block' ? `O bloqueador fecha a linha de chute. Mire e finalize em até ${attemptsAllowed} ${attemptsAllowed === 1 ? 'tentativa' : 'tentativas'}.` : director.template === 'triangulation' ? `Passe, receba a devolução e finalize. Você tem até ${attemptsAllowed} ${attemptsAllowed === 1 ? 'tentativa' : 'tentativas'}.` : `Observe o posicionamento. Passe e depois chute. Você tem ${attemptsAllowed} ${attemptsAllowed === 1 ? 'tentativa' : 'tentativas'}; nenhum resultado é decidido fora do campo.`}</p><button onClick={start}>ENTRAR EM CAMPO</button></div>}
-      {!unsupported && paused && <div className="special3d-intro"><b>Jogo pausado</b><p>Sua tentativa está salva.</p><button onClick={() => { pausedRef.current = false; setPaused(false); }}>RETOMAR</button></div>}
+      {!unsupported && checkpoint.phase === 'intro' && <div className="special3d-intro"><b>O lance é seu.</b><p>{goalkeeper ? `Reponha a bola ao companheiro. Depois acompanhe o cruzamento e mergulhe para encaixar. Você tem ${attemptsAllowed} ${attemptsAllowed === 1 ? 'tentativa' : 'tentativas'}.` : director.template === 'cross-header' ? `Acompanhe a bola cruzada e cabeceie. Você tem até ${attemptsAllowed} ${attemptsAllowed === 1 ? 'tentativa' : 'tentativas'}; o gol depende do seu gesto.` : director.template === 'shot-block' ? `O bloqueador fecha a linha de chute. Mire e finalize em até ${attemptsAllowed} ${attemptsAllowed === 1 ? 'tentativa' : 'tentativas'}.` : director.template === 'triangulation' ? `Passe, receba a devolução e finalize. Você tem até ${attemptsAllowed} ${attemptsAllowed === 1 ? 'tentativa' : 'tentativas'}.` : `Observe o posicionamento. Passe e depois chute. Você tem ${attemptsAllowed} ${attemptsAllowed === 1 ? 'tentativa' : 'tentativas'}; nenhum resultado é decidido fora do campo.`}</p><button disabled={animationStatus !== 'ready'} onClick={start}>{animationStatus === 'loading' ? 'CARREGANDO ANIMAÇÕES...' : animationStatus === 'error' ? 'ANIMAÇÕES INDISPONÍVEIS' : 'ENTRAR EM CAMPO'}</button></div>}
+      {!unsupported && paused && <div className="special3d-intro"><b>Jogo pausado</b><p>Sua tentativa está salva.</p><button disabled={animationStatus !== 'ready'} onClick={() => { pausedRef.current = false; setPaused(false); }}>RETOMAR</button></div>}
     </div>
     <div className="special3d-hud"><strong>{phaseLabel}</strong><span>Tentativas {checkpoint.attemptsUsed}/{attemptsAllowed}</span><span>{fps} FPS</span><button onClick={() => { pausedRef.current = !pausedRef.current; setPaused(pausedRef.current); }}>{paused ? 'Retomar' : 'Pausar'}</button><button onClick={() => setQuality((value) => value === 'high' ? 'low' : 'high')}>Qualidade {quality === 'high' ? 'alta' : 'baixa'}</button></div>
     <p className="special3d-message" role="status">{message}</p>
