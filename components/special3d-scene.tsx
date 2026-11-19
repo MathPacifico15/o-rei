@@ -160,7 +160,11 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
     renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping;
     canvas.current.appendChild(renderer.domElement);
     const scene = new THREE.Scene(); scene.background = new THREE.Color('#132631'); scene.fog = new THREE.Fog('#132631', 75, 130);
-    const camera = new THREE.PerspectiveCamera(47, 1, .1, 180); camera.position.set(0, goalkeeper ? 8 : 12, goalkeeper ? -54 : director.cameraZ + 12); camera.lookAt(0, 1, goalkeeper ? -30 : director.athleteZ - 20); cameraRef.current = camera;
+    const camera = new THREE.PerspectiveCamera(47, 1, .1, 180);
+    // Keep a stable view of the play area; only deliberate camera controls orbit it.
+    const cameraTarget = new THREE.Vector3(0, 1.2, goalkeeper ? -37 : director.athleteZ - 8);
+    const cameraAnchor = new THREE.Vector3(0, goalkeeper ? 8 : 7, goalkeeper ? -54 : director.cameraZ);
+    camera.position.copy(cameraAnchor); camera.lookAt(cameraTarget); cameraRef.current = camera;
     scene.add(new THREE.HemisphereLight('#b5d2ee', '#284532', 2.1)); const sunlight = new THREE.DirectionalLight('#fff1cf', 2.6); sunlight.position.set(-11, 25, 8); sunlight.castShadow = quality === 'high'; sunlight.shadow.mapSize.set(1024, 1024); sunlight.shadow.camera.left = -35; sunlight.shadow.camera.right = 35; sunlight.shadow.camera.top = 45; sunlight.shadow.camera.bottom = -55; scene.add(sunlight);
     field(scene, quality);
     const athlete = rig(context.avatar, false, goalkeeper); athlete.root.position.set(0, 0, director.athleteZ); scene.add(athlete.root);
@@ -346,18 +350,10 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
         animateCartoon(cartoonRigs[4], current.phase === 'flightShot' ? 'goleiro-mergulho' : undefined, delta);
       }
       athlete.root.rotation.z = goalkeeper && current.phase === 'flightSave' ? -Math.sign(current.keeperTarget) * .24 : 0;
-      const attacking = ['shot', 'flightShot', 'header', 'flightHeader', 'replay', 'result'].includes(current.phase);
-      const target = goalkeeper ? new THREE.Vector3(0, 1.2, current.phase === 'keeperDistribution' || current.phase === 'flightDistribution' ? -20 : -37)
-        : current.phase === 'result' ? new THREE.Vector3(0, 1.05, athlete.root.position.z)
-          : attacking ? new THREE.Vector3(0, 1.2, Math.max(-45, current.ball.z - 10)) : new THREE.Vector3(0, 1, director.athleteZ - 8);
       if (!dragging.current) {
-        const base = goalkeeper ? new THREE.Vector3(0, current.phase === 'keeperRead' || current.phase === 'flightSave' ? 6 : 8, -54)
-          : current.phase === 'intro' ? new THREE.Vector3(3, 7, director.cameraZ)
-          : current.phase === 'result' ? new THREE.Vector3(1.8, 3.1, athlete.root.position.z + 5)
-          : attacking ? new THREE.Vector3(0, 6, Math.max(-32, current.ball.z + 17)) : new THREE.Vector3(0, 7, director.cameraZ);
-        base.sub(target).applyAxisAngle(new THREE.Vector3(0, 1, 0), cameraYaw.current).add(target);
-        camera.position.lerp(base, .08); camera.lookAt(target);
-        if (canvas.current) canvas.current.dataset.cameraYaw = cameraYaw.current.toFixed(3);
+        const base = cameraAnchor.clone().sub(cameraTarget).applyAxisAngle(new THREE.Vector3(0, 1, 0), cameraYaw.current).add(cameraTarget);
+        camera.position.copy(base); camera.lookAt(cameraTarget);
+        if (canvas.current) { canvas.current.dataset.cameraYaw = cameraYaw.current.toFixed(3); canvas.current.dataset.cameraPosition = camera.position.toArray().map((value) => value.toFixed(3)).join(','); }
       }
       const projected = (goalkeeper && current.phase === 'keeperRead' ? athlete.root.position.clone().add(new THREE.Vector3(0, 1, 0)) : ball.position.clone()).project(camera);
       const bounds = renderer.domElement.getBoundingClientRect();
@@ -435,7 +431,7 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
     </div>
     <div className="special3d-hud"><strong>{phaseLabel}</strong><button type="button" aria-label="Girar câmera para a esquerda" onClick={() => { cameraYaw.current = Math.max(-1.2, cameraYaw.current - .3); }}>⟲ CÂMERA</button><button type="button" aria-label="Girar câmera para a direita" onClick={() => { cameraYaw.current = Math.min(1.2, cameraYaw.current + .3); }}>CÂMERA ⟳</button><span>Tentativas {checkpoint.attemptsUsed}/{attemptsAllowed}</span>{!goalkeeper && <span>Avanço {(checkpoint.stepsTaken ?? 0) > 0 ? 1 : 0}/1</span>}<span>{fps} FPS</span><button onClick={() => { pausedRef.current = !pausedRef.current; setPaused(pausedRef.current); }}>{paused ? 'Retomar' : 'Pausar'}</button><button onClick={() => setQuality((value) => value === 'high' ? 'low' : 'high')}>Qualidade {quality === 'high' ? 'alta' : 'baixa'}</button></div>
     <p className="special3d-message" role="status">{message}</p>
-    {active && !unsupported && <div className="special3d-controls"><label>Direção <input type="range" min="-4" max="4" step="0.1" value={aim} onChange={(event) => setAim(Number(event.target.value))} /></label><label>Força {Math.round(force * 100)}% <input type="range" min="0.2" max="1" step="0.05" value={force} onChange={(event) => setForce(Number(event.target.value))} /></label><button disabled={paused} onClick={() => take({ x: aim, force, curve })}>{actionLabel}</button><p>{checkpoint.phase === 'keeperRead' ? 'Arraste a partir do goleiro na direção do cruzamento, ou ajuste a direção e a força do mergulho e confirme.' : 'Arraste a partir da bola, ou ajuste direção e força e confirme.'} Toque no campo a até 3 m da bola para seu único avanço; arraste o campo para girar a câmera. Teclado: ajuste a direção com ← → e pressione M para avançar; ↑ ↓ ajustam a força e Espaço joga. Raio {modifiers.targetRadius.toFixed(2)} m.{context.assistedRetry && checkpoint.attemptsUsed > 0 ? ' Segunda tentativa assistida.' : ''}</p></div>}
+    {active && !unsupported && <div className="special3d-controls"><label>Direção <input type="range" min="-4" max="4" step="0.1" value={aim} onChange={(event) => setAim(Number(event.target.value))} /></label><label>Força {Math.round(force * 100)}% <input type="range" min="0.2" max="1" step="0.05" value={force} onChange={(event) => setForce(Number(event.target.value))} /></label><button disabled={paused} onClick={() => take({ x: aim, force, curve })}>{actionLabel}</button><p>{checkpoint.phase === 'keeperRead' ? 'Arraste a partir do goleiro na direção do cruzamento, ou ajuste a direção e a força do mergulho e confirme.' : 'Arraste a partir da bola, ou ajuste direção e força e confirme.'} Toque no campo a até {MAX_ADVANCE_DISTANCE} m da bola para seu único avanço; arraste o campo para girar a câmera. Teclado: ajuste a direção com ← → e pressione M para avançar; ↑ ↓ ajustam a força e Espaço joga. Raio {modifiers.targetRadius.toFixed(2)} m.{context.assistedRetry && checkpoint.attemptsUsed > 0 ? ' Segunda tentativa assistida.' : ''}</p></div>}
     {checkpoint.phase === 'replay' && <div className="special3d-result"><b>{labels[checkpoint.result?.outcome ?? 'short']}</b><button onClick={() => persist({ ...state.current, phase: 'result', replayUntil: 0 })}>PULAR REPLAY</button></div>}
     {checkpoint.phase === 'result' && <div className="special3d-result"><b>{labels[checkpoint.result?.outcome ?? 'short']}</b><p>Placar: {context.homeGoals + (checkpoint.result?.scoreDelta.home ?? 0)} × {context.awayGoals}. Ações: {checkpoint.actions.map((action) => labels[action]).join(' · ')}.</p><button onClick={exit}>{isTrainingProof ? 'VOLTAR AO TREINO' : 'VOLTAR À CARREIRA'}</button>{isTrainingProof && <button onClick={() => { const next = newCheckpoint(context); persist(next); setAim(0); setForce(.9); pausedRef.current = false; setPaused(false); }}>REINICIAR PROVA</button>}</div>}
   </section></div>;

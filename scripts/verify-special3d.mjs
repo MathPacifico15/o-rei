@@ -12,7 +12,12 @@ try {
   assert.equal(moved.ball.z, start.ball.z - 1);
   assert.deepEqual(scene.parseCheckpoint(JSON.stringify(moved), context), moved);
   assert.strictEqual(scene.stepWithBall(moved, { x: 2, z: moved.ball.z }), moved, 'only one advance per moment');
-  assert.strictEqual(scene.stepWithBall(start, { x: 4, z: start.ball.z }), start, 'out-of-range targets are rejected');
+  assert.equal(scene.stepWithBall(start, { x: 5.9, z: start.ball.z }).stepsTaken, 1, 'advance accepts targets within six metres');
+  assert.equal(scene.stepWithBall(start, { x: 6, z: start.ball.z }).stepsTaken, 1, 'six metres is allowed');
+  assert.strictEqual(scene.stepWithBall(start, { x: 6.01, z: start.ball.z }), start, 'out-of-range targets are rejected');
+  const besideReceiver = scene.stepWithBall(start, { x: 0, z: scene.sceneDirector(context).receiverZ });
+  const closePass = scene.beginGesture(besideReceiver, { x: 0, force: .8, curve: 0 });
+  assert.ok(Object.values(closePass.velocity).every(Number.isFinite), 'a pass from beside the teammate stays finite');
   assert.equal(scene.stepWithBall({ ...moved, phase: 'flightPass' }, { x: 2, z: moved.ball.z }).ball.z, moved.ball.z);
   const legacyKickoff = { ...start, ball: { x: 0, y: scene.BALL_RADIUS, z: 8 } };
   assert.equal(scene.parseCheckpoint(JSON.stringify(legacyKickoff), context).ball.z, start.ball.z, 'untouched old kickoff is migrated');

@@ -69,6 +69,7 @@ try {
     await page.getByRole('button', { name: 'RETOMAR', exact: true }).click();
     await page.waitForTimeout(500);
     const positionBeforePass = Number(await page.locator('.special3d-stage').getAttribute('data-player-z'));
+    const cameraBeforePass = await page.locator('.special3d-stage').getAttribute('data-camera-position');
     const inputStarted = performance.now();
     await page.keyboard.press('Space');
     await page.getByText('A bola está em jogo.').waitFor({ timeout: 1000 });
@@ -78,9 +79,11 @@ try {
     await page.getByText('CHUTE', { exact: true }).waitFor({ timeout: 7000 });
     const positionAfterPass = Number(await page.locator('.special3d-stage').getAttribute('data-player-z'));
     assert.ok(Math.abs(positionAfterPass - positionBeforePass) < .05, 'the player stays in place after passing');
+    assert.equal(await page.locator('.special3d-stage').getAttribute('data-camera-position'), cameraBeforePass, 'ball motion does not move the camera');
     for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowRight');
     await page.keyboard.press('Space');
     await page.waitForTimeout(3200);
+    assert.equal(await page.locator('.special3d-stage').getAttribute('data-camera-position'), cameraBeforePass, 'shot and replay do not move the camera');
     const label = await page.locator('.special3d-message').innerText();
     const fps = Number((await page.locator('.special3d-hud').innerText()).match(/(\d+) FPS/)?.[1] ?? 0);
     await page.screenshot({ path: path.join(output, `${viewport.width}-scene.png`) });

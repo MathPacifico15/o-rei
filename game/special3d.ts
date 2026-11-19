@@ -43,7 +43,7 @@ export function startScene(checkpoint: SpecialCheckpoint): SpecialCheckpoint {
   const director = sceneDirector(checkpoint.context);
   return { ...checkpoint, phase: director.startPhase, velocity: director.template === 'cross-header' ? { x: 13, y: 4, z: -13 } : checkpoint.velocity };
 }
-export const MAX_ADVANCE_DISTANCE = 3;
+export const MAX_ADVANCE_DISTANCE = 6;
 /** One player-directed movement per moment; out-of-range targets are rejected. */
 export function stepWithBall(checkpoint: SpecialCheckpoint, destination: { x: number; z: number }): SpecialCheckpoint {
   if (!['pass', 'shot'].includes(checkpoint.phase) || checkpoint.context.role === 'keeper' || (checkpoint.stepsTaken ?? 0) >= 1 || !Number.isFinite(destination.x) || !Number.isFinite(destination.z)) return checkpoint;
@@ -72,7 +72,7 @@ export function beginGesture(checkpoint: SpecialCheckpoint, gesture: Gesture): S
   const force = clamp(gesture.force, 0.2, 1);
   const targetZ = checkpoint.phase === 'pass' ? sceneDirector(checkpoint.context).receiverZ : GOAL_Z;
   const targetX = clamp(gesture.x, checkpoint.phase === 'pass' ? -5 : -5.5, checkpoint.phase === 'pass' ? 5 : 5.5);
-  const distance = Math.abs(targetZ - checkpoint.ball.z);
+  const distance = Math.max(.2, Math.abs(targetZ - checkpoint.ball.z));
   const speed = (checkpoint.phase === 'pass' ? 11 + force * 9 : checkpoint.phase === 'header' ? 12 + force * 12 : 18 + force * 20) * modifier.ballSpeed;
   const vx = (targetX - checkpoint.ball.x) / distance * speed;
   const vy = checkpoint.phase === 'shot' ? 1.2 + force * 3.1 : checkpoint.phase === 'header' ? 1.4 + force * 1.5 : 0.8 + force * 1.3;
