@@ -14,7 +14,7 @@ import {
 import type { CareerState, CampaignResult, CareerEvent, ContractRole, LeagueTable } from './types';
 import { domainSeed } from './vnext';
 import { createMatchMoment, resolveMatchMoment, type MatchMoment, type MatchMomentResult } from './match-moments';
-import type { MatchMomentResult as Special3DResult } from './special3d';
+import { CAREER_SCENE_TEMPLATES, type MatchMomentResult as Special3DResult } from './special3d';
 import { ensureSocialLife, resolveSocialScene, type SocialPerson } from './social-life';
 import { everydayEvents } from './career-events';
 import { ageOnDate, applyRelationshipAction, createRelationshipState, registerAgreementIncident, resolveScheduledDiscovery, type RelationshipAction } from './relationships';
@@ -248,7 +248,9 @@ export function careerMoment(fixture: Fixture, edition: CompetitionEdition, stat
   const own = fixture.homeId === moment.playerClubId ? moment.score.home : moment.score.away;
   const opponent = fixture.homeId === moment.playerClubId ? moment.score.away : moment.score.home;
   const objective = own === opponent ? 'scoreToWin' : own + 1 === opponent ? 'scoreToEqualize' : 'score';
-  return { ...moment, mode: 'special3d', objective, sceneTemplateId: 'finish' };
+  const templateSeed = domainSeed(state.seed, moment.seasonId, 'special3d-template', fixture.id, 0);
+  const template = CAREER_SCENE_TEMPLATES[templateSeed % CAREER_SCENE_TEMPLATES.length];
+  return { ...moment, mode: 'special3d', objective, sceneTemplateId: `special3d:${template}` };
 }
 
 function competitionParticipants(state: CareerState, competitionId: string): string[] {

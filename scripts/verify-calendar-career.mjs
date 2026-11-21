@@ -251,15 +251,19 @@ try {
       qualification: { status: 'confirmed', source: 'final elegível' } });
     const awayFixture = { ...editionBase.fixtures[0], homeId: river.id, awayId: flamengo.id };
     const edition = { ...editionBase, fixtures: [awayFixture] };
+    const careerScenes = new Set();
     for (const competitionId of ['copa-br', 'lib', 'ucl', 'wc', 'cwc']) for (const phase of ['semifinal', 'final']) for (const role of ['ATA', 'MEI', 'GOL']) {
       const clubSide = competitionId === 'wc' ? 'national-BR' : flamengo.id;
       const testFixture = { ...awayFixture, id: `test:${competitionId}:${phase}:${role}`, phase, homeId: river.id, awayId: clubSide };
       const testEdition = { ...edition, competitionId, format: ['wc', 'cwc'].includes(competitionId) ? 'external' : 'knockout', fixtures: [testFixture] };
       const testCareer = { ...special, player: { ...special.player, position: role } };
       const selection = careerMoment(testFixture, testEdition, testCareer, { [clubSide]: 78, [river.id]: 76 });
+      if (role !== 'GOL') careerScenes.add(selection.sceneTemplateId);
+      assert.equal(careerMoment(testFixture, testEdition, testCareer, { [clubSide]: 78, [river.id]: 76 }).sceneTemplateId, selection.sceneTemplateId, 'scene choice is stable after reload');
       assert.equal(selection.mode, 'special3d', `${competitionId} ${phase} ${role} uses 3D when eligible`);
       assert.ok(role === 'GOL' ? selection.objective === 'protectLead' : ['score', 'scoreToWin', 'scoreToEqualize'].includes(selection.objective));
     }
+    assert.deepEqual(careerScenes, new Set(['special3d:pass-shot', 'special3d:triangulation', 'special3d:shot-block', 'special3d:cross-header']));
     const leagueFixture = { ...awayFixture, phase: 'final' };
     assert.equal(careerMoment(leagueFixture, { ...edition, format: 'league' }, special, {}).mode, 'normal', 'league never becomes a knockout final');
     const moment = createMatchMoment({ fixture: awayFixture, edition, careerSeed: seed,

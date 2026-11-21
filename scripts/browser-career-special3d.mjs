@@ -9,8 +9,8 @@ const { enterDatedSeason } = await dataServer.ssrLoadModule('/game/calendar-care
 const { createCompetitionEdition } = await dataServer.ssrLoadModule('/game/calendar-fixtures.ts');
 const { createMatchMoment } = await dataServer.ssrLoadModule('/game/match-moments.ts');
 const { decodeSave } = await dataServer.ssrLoadModule('/game/persistence.ts');
-const { exportCareerBackup, importCareerBackup, pendingSpecialContext } = await dataServer.ssrLoadModule('/game/special3d-backup.ts');
-const { newCheckpoint, startScene, beginGesture } = await dataServer.ssrLoadModule('/game/special3d.ts');
+const { exportCareerBackup, importCareerBackup, pendingSpecialContext, PORTABLE_BACKUP_KEY } = await dataServer.ssrLoadModule('/game/special3d-backup.ts');
+const { newCheckpoint, startScene, beginGesture, stepWithBall, stepSpecial } = await dataServer.ssrLoadModule('/game/special3d.ts');
 const flamengo = clubs.find((item) => item.name === 'Flamengo');
 const river = clubs.find((item) => item.name === 'River Plate');
 assert.ok(flamengo && river);
@@ -59,6 +59,14 @@ const source = memoryStorage();
 source.setItem('o-rei-career', save);
 const frozen = pendingSpecialContext(career);
 assert.ok(frozen);
+for (const template of ['pass-shot', 'triangulation', 'shot-block', 'cross-header']) {
+  const variant = { ...career, datedSeason: { ...career.datedSeason, pendingMoment: { ...moment, sceneTemplateId: `special3d:${template}` } } };
+  const restoredVariant = decodeSave(JSON.stringify({ version: 8, career: variant, flow })).career;
+  const variantContext = pendingSpecialContext(restoredVariant);
+  assert.equal(variantContext.sceneTemplateId, template, 'career restores the same 3D scene');
+  assert.equal(variantContext.heading, attributes.cabecada, 'heading uses the frozen player attribute');
+  assert.deepEqual(JSON.parse(JSON.stringify(newCheckpoint(variantContext).context)), JSON.parse(JSON.stringify(variantContext)));
+}
 const pending = beginGesture(startScene(newCheckpoint(frozen)), { x: 0, force: .8, curve: 0 });
 const checkpointKey = `o-rei:special3d:${frozen.momentId}`;
 source.setItem(checkpointKey, JSON.stringify(pending));
@@ -71,7 +79,45 @@ invalid.special3dCheckpoint.context.fixtureId = 'other-fixture';
 assert.throws(() => importCareerBackup(destination, JSON.stringify(invalid)));
 assert.deepEqual(JSON.parse(destination.getItem(checkpointKey)), pending);
 
-const server = await createServer({ configFile: 'vite.local.config.ts', server: { host: '127.0.0.1', port: 4195, strictPort: true } });
+// Exercise the actual cloud adapter against a fake endpoint; no external requests.
+process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://cloud.invalid';
+process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'test-key';
+const { supabaseCareer } = await dataServer.ssrLoadModule('/game/supabase.ts');
+const originalFetch = globalThis.fetch;
+let storedCloud = null;
+let writes = 0;
+globalThis.fetch = async (url, options = {}) => {
+  assert.ok(String(url).startsWith('https://cloud.invalid/'));
+  if (options.method === 'POST') { storedCloud = JSON.parse(options.body).state; writes++; return new Response(null, { status: 204 }); }
+  return new Response(JSON.stringify(storedCloud ? [{ state: storedCloud }] : []), { status: 200 });
+};
+try {
+  const snapshot = JSON.parse(portable);
+  await supabaseCareer.saveSnapshot('user', 'token', snapshot);
+  const cloudSnapshot = await supabaseCareer.loadSnapshot('user', 'token');
+  assert.deepEqual(JSON.parse(JSON.stringify(cloudSnapshot.special3dCheckpoint)), JSON.parse(JSON.stringify(pending)));
+  const otherDevice = memoryStorage();
+  importCareerBackup(otherDevice, JSON.stringify(cloudSnapshot));
+  assert.deepEqual(JSON.parse(otherDevice.getItem(checkpointKey)), JSON.parse(JSON.stringify(pending)));
+  const previousSnapshot = exportCareerBackup(otherDevice);
+  const later = { ...cloudSnapshot, special3dCheckpoint: { ...cloudSnapshot.special3dCheckpoint, windupRemaining: .2 } };
+  importCareerBackup(otherDevice, JSON.stringify(later));
+  assert.deepEqual(JSON.parse(otherDevice.getItem(PORTABLE_BACKUP_KEY)), JSON.parse(previousSnapshot), 'replaced local career and pending moment remain recoverable');
+  await assert.rejects(() => supabaseCareer.saveSnapshot('user', 'token', invalid));
+  assert.equal(writes, 1, 'invalid checkpoint cannot overwrite cloud state');
+  const moving = stepSpecial(stepWithBall(startScene(newCheckpoint(frozen)), { x: 1, z: -19 }), 1 / 30);
+  const movingStore = memoryStorage(); movingStore.setItem('o-rei-career', save); movingStore.setItem(checkpointKey, JSON.stringify(moving));
+  await supabaseCareer.saveSnapshot('user', 'token', JSON.parse(exportCareerBackup(movingStore)));
+  const resumedCloud = await supabaseCareer.loadSnapshot('user', 'token');
+  assert.deepEqual(resumedCloud.special3dCheckpoint.advanceMotion, moving.advanceMotion, 'online checkpoint keeps a partially completed advance');
+  assert.deepEqual(resumedCloud.special3dCheckpoint.ball, moving.ball);
+  storedCloud = career; // Legacy cloud rows stored the career directly.
+  assert.equal((await supabaseCareer.loadSnapshot('user', 'token')).career.player.id, player.id);
+  storedCloud = { version: 8, career, special3dCheckpoint: invalid.special3dCheckpoint };
+  await assert.rejects(() => supabaseCareer.loadSnapshot('user', 'token'));
+} finally { globalThis.fetch = originalFetch; }
+
+const server = await createServer({ configFile: 'vite.local.config.ts', define: { 'process.env.NEXT_PUBLIC_SUPABASE_URL': JSON.stringify('https://cloud.invalid'), 'process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY': JSON.stringify('test-key') }, server: { host: '127.0.0.1', port: 4195, strictPort: true } });
 await server.listen();
 let browser;
 try {
@@ -118,4 +164,75 @@ try {
   assert.equal(settled.results[0].finalScore.home, settled.score.home);
   assert.deepEqual(errors, []);
   console.log(`Career 3D fixture: checkpoint, gesture, ${settled.score.home}–${settled.score.away}, single result passed`);
+  await context.close();
+  for (const template of ['pass-shot', 'triangulation', 'shot-block', 'cross-header']) {
+    const variant = { ...career, datedSeason: { ...career.datedSeason, pendingMoment: { ...moment, sceneTemplateId: `special3d:${template}` } } };
+    const variantContext = await browser.newContext({ viewport: { width: 1365, height: 900 } });
+    await variantContext.addInitScript((value) => localStorage.setItem('o-rei-career', value), JSON.stringify({ version: 8, career: variant, flow }));
+    const variantPage = await variantContext.newPage();
+    const variantErrors = []; variantPage.on('pageerror', (error) => variantErrors.push(error.message));
+    await variantPage.goto('http://127.0.0.1:4195/');
+    await variantPage.getByRole('button', { name: /CONTINUAR CARREIRA/ }).click();
+    await variantPage.getByRole('button', { name: 'JOGAR LANCE 3D' }).click();
+    await variantPage.getByRole('button', { name: 'ENTRAR EM CAMPO' }).click();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (template === 'pass-shot' || template === 'triangulation') {
+        await variantPage.getByRole('button', { name: 'PASSAR', exact: true }).click();
+        await variantPage.getByRole('button', { name: 'CHUTAR', exact: true }).waitFor({ timeout: 8000 });
+      }
+      const action = template === 'cross-header' ? 'CABECEAR' : 'CHUTAR';
+      await variantPage.getByRole('button', { name: action, exact: true }).click({ timeout: 8000 });
+      try { await variantPage.locator('.special3d-result').waitFor({ timeout: 5000 }); break; } catch { /* A missed first attempt resumes the same fixture. */ }
+    }
+    await variantPage.getByRole('button', { name: 'VOLTAR À CARREIRA' }).click({ timeout: 10000 });
+    await variantPage.waitForTimeout(300);
+    const result = await variantPage.evaluate((fixtureId) => {
+      const state = JSON.parse(localStorage.getItem('o-rei-career')).career.datedSeason;
+      return { fixture: state.calendar.editions.flatMap((item) => item.fixtures).find((item) => item.id === fixtureId), results: state.momentResults.filter((item) => item.fixtureId === fixtureId) };
+    }, fixture.id);
+    assert.equal(result.fixture.status, 'complete', `${template} resolves its career fixture`);
+    assert.equal(result.results.length, 1, `${template} applies its result once`);
+    assert.deepEqual(variantErrors, []);
+    await variantContext.close();
+    console.log(`Career 3D family passed: ${template}`);
+  }
+  const syncContext = await browser.newContext({ viewport: { width: 1365, height: 900 } });
+  await syncContext.addInitScript(({ careerSave, key, checkpoint }) => {
+    if (!localStorage.getItem('o-rei-career')) localStorage.setItem('o-rei-career', careerSave);
+    if (!localStorage.getItem(key)) localStorage.setItem(key, checkpoint);
+    localStorage.setItem('o-rei:supabase-session', JSON.stringify({ userId: 'fake-user', token: 'fake-token' }));
+  }, { careerSave: save, key: checkpointKey, checkpoint: JSON.stringify(pending) });
+  const syncPage = await syncContext.newPage();
+  let sentSnapshot;
+  await syncPage.route('https://cloud.invalid/**', async (route) => {
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': '*' };
+    if (route.request().method() === 'OPTIONS') await route.fulfill({ status: 204, headers });
+    else if (route.request().method() === 'POST') { sentSnapshot = JSON.parse(route.request().postData()).state; await route.fulfill({ status: 204, headers }); }
+    else await route.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify([{ state: JSON.parse(portable) }]) });
+  });
+  await syncPage.goto('http://127.0.0.1:4195/');
+  await syncPage.getByRole('button', { name: /CONTA CONECTADA/ }).click();
+  await syncPage.getByRole('button', { name: /NESTE DISPOSITIVO/ }).click();
+  await syncPage.getByText('Carreira sincronizada com a conta.').waitFor();
+  assert.equal(sentSnapshot.special3dCheckpoint.context.momentId, frozen.momentId, 'account UI uploads the pending moment');
+  await syncContext.close();
+  console.log('Account UI: local career and pending moment synced to fake service');
+  const downloadContext = await browser.newContext({ viewport: { width: 1365, height: 900 } });
+  await downloadContext.addInitScript(({ careerSave, key, checkpoint }) => {
+    if (!localStorage.getItem('o-rei-career')) localStorage.setItem('o-rei-career', careerSave);
+    if (!localStorage.getItem(key)) localStorage.setItem(key, checkpoint);
+    localStorage.setItem('o-rei:supabase-session', JSON.stringify({ userId: 'fake-user', token: 'fake-token' }));
+  }, { careerSave: save, key: checkpointKey, checkpoint: JSON.stringify(pending) });
+  const downloadPage = await downloadContext.newPage();
+  const remote = JSON.parse(portable); remote.special3dCheckpoint.windupRemaining = .1;
+  await downloadPage.route('https://cloud.invalid/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' }, body: JSON.stringify([{ state: remote }]) }));
+  await downloadPage.goto('http://127.0.0.1:4195/');
+  await downloadPage.getByRole('button', { name: /CONTA CONECTADA/ }).click();
+  await downloadPage.getByRole('button', { name: /SAVE ONLINE/ }).click();
+  await downloadPage.getByRole('button', { name: /CONTINUAR CARREIRA/ }).waitFor();
+  const restoredSync = await downloadPage.evaluate(({ key, backupKey }) => ({ checkpoint: JSON.parse(localStorage.getItem(key)), backup: JSON.parse(localStorage.getItem(backupKey)) }), { key: checkpointKey, backupKey: PORTABLE_BACKUP_KEY });
+  assert.equal(restoredSync.checkpoint.windupRemaining, .1, 'account UI restores the online moment');
+  assert.equal(restoredSync.backup.special3dCheckpoint.windupRemaining, pending.windupRemaining, 'previous local moment is recoverable');
+  await downloadContext.close();
+  console.log('Account UI: online moment restored and previous local moment backed up');
 } finally { await browser?.close(); await server.close(); await dataServer.close(); }

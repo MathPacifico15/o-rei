@@ -1,12 +1,13 @@
 # O REI v2 — estado de execução
 
-Atualizado em 16/11/2026 na branch `rea-maggio-games-n-features`. Fonte de verdade: código e testes, não a demonstração Railway. Consulte também `vnext-traceability.md` e `special3d-proof.md`.
+Atualizado em 20/11/2026 na branch `rea-maggio-games-n-features`. Fonte de verdade: código e testes, não a demonstração Railway. Consulte também `vnext-traceability.md` e `special3d-proof.md`.
 
 ## Etapa atual
 
 - A carreira jogável continua no envelope v8. Calendário datado, fixtures, social, família e estreia foram adicionados incrementalmente ao fluxo principal.
 - `game/vnext.ts` e seu envelope v9 são uma arquitetura paralela com migração e comandos testados. A tela principal ainda não despacha seus comandos, portanto o v9 não está aceito como fonte única.
-- Treze minijogos normais permanecem jogáveis; o especial WebGL2 continua classificado como protótipo até os portões de visual, animação, integração e dispositivo físico.
+- Treze minijogos normais permanecem jogáveis; as quatro famílias especiais WebGL2 estão disponíveis na carreira para novos lances elegíveis. Continuam protótipo até a revisão visual e os demais critérios de produto. O usuário adiou o teste em celular físico para o port.
+- A sincronização manual de conta transporta o checkpoint 3D pendente; a validação foi feita com serviço simulado e não altera produção. A condução em andamento também é persistida.
 
 ## Decisões vigentes
 
@@ -14,7 +15,7 @@ Atualizado em 16/11/2026 na branch `rea-maggio-games-n-features`. Fonte de verda
 - Uma partida `requiresPlayable` só se resolve por controle jogável. O resultado é vinculado ao fixture e deve ser aplicado uma vez.
 - Seeds são separadas por domínio e IDs estáveis impedem ressorteio após recarga.
 - Saves antigos conservam contratos, propostas e histórico. Campos sem dados históricos suficientes recebem `legacyUnknown` no v9.
-- Não classificar a prova 3D como produto final; medições em Chrome emulado não substituem aparelho físico nem revisão visual do sócio.
+- Não classificar a prova 3D como produto final sem revisão visual do sócio. O teste em celular físico ficará para o port, por decisão posterior do usuário.
 
 ## Áreas e arquivos tocados neste checkpoint
 

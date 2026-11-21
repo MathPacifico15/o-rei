@@ -25,7 +25,7 @@ import "./micro-details.css";
 import "./performance-accessibility.css";
 
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { sceneSeed, type FrozenMoment, type SceneTemplate } from "@/game/special3d";
+import { careerSceneTemplate, sceneSeed, type FrozenMoment, type SceneTemplate } from "@/game/special3d";
 import { avatarUniformKit, defaultAvatarIdentity, parseAvatarIdentity, toSceneAvatar, validateAthleteName, type AvatarIdentity } from "@/game/avatar";
 import { bestCompletedTrial, buildYouthRecord, confirmTrial, newTrialState, trialProfiles, youthAttributes, type TrialProfile, type TrialState } from "@/game/onboarding";
 import { youthTrophyCandidates } from "@/game/catalog";
@@ -44,7 +44,7 @@ const Special3DScene = lazy(() => import("@/components/special3d-scene"));
 import { applyCard, applyCareerCard, applyFinalConsequence, applySeasonEvolution, baseAttributes, chooseUpgradeCards, clubCompetesIn, clubs, competitions, computeOvr, countries, createMarketWindow, prepareMarketWindow, difficultyForFinal, generationalAttributes, legacy, miniGameForFinal, miniGameForSeed, minigames, mulberry32, positionAttributeKeys, resolveWorldMatch, shouldRetire, simulateSeason, supabaseCareer, worldMatchDifficulty, type CareerEvent, type CareerState, type Club, type EvolutionFocus, type MiniGameDefinition, type MiniGameId, type Player, type Position, type SeasonEvolution, type SeasonResult, type UpgradeCard } from "@/game";
 
 import { readSave, writeSave, decodeSave, BACKUP_KEY } from "@/game/persistence";
-import { exportCareerBackup, importCareerBackup } from "@/game/special3d-backup";
+import { decodePortableCareer, exportCareerBackup, importCareerBackup, PORTABLE_BACKUP_KEY, type PortableCareerSave } from "@/game/special3d-backup";
 
 type Screen = "home" | "create" | "career" | "evolution" | "event" | "shop" | "celebration" | "legacy" | "account" | "sync";
 type CloudSession = { userId: string; token: string; email?: string };
@@ -64,7 +64,7 @@ function careerSpecialContext(career: CareerState): FrozenMoment | null {
     awayGoals: playerHome ? moment.score.away : moment.score.home,
     finishing: player.position === 'GOL' ? moment.effectiveAttributesSnapshot.reflexo : moment.effectiveAttributesSnapshot.finalizacao,
     speed: moment.effectiveAttributesSnapshot.velocidade, power: moment.effectiveAttributesSnapshot.forca, playerId: player.id,
-    role: player.position === 'GOL' ? 'keeper' : 'outfield', sceneTemplateId: 'pass-shot', maxAttempts: 2,
+    role: player.position === 'GOL' ? 'keeper' : 'outfield', sceneTemplateId: careerSceneTemplate(moment.sceneTemplateId), heading: moment.effectiveAttributesSnapshot.cabecada, maxAttempts: 2,
     avatar: toSceneAvatar(player.avatar, avatarUniformKit(player.avatar), player.shirtNumber, player.name, player.age) };
 }
 function calendarView(career: CareerState): SeasonCalendarEdition[] {
@@ -197,7 +197,9 @@ export default function Home() {
   const [finalQueue, setFinalQueue] = useState<NonNullable<SeasonResult["finals"]>>([]);
   const [celebration, setCelebration] = useState<Celebration | null>(null);
   const [cloudSession, setCloudSession] = useState<CloudSession | null>(null);
-  const [cloudCareer, setCloudCareer] = useState<CareerState | null>(null);
+  const [cloudCareer, setCloudCareer] = useState<PortableCareerSave | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const syncLock = useRef(false);
   const [showHistory,setShowHistory]=useState(false);
   const [training,setTraining]=useState<MiniGameDefinition|null>(null);
   const [trainingMenu,setTrainingMenu]=useState(false);
@@ -688,14 +690,32 @@ export default function Home() {
   const club = career ? clubs.find((item) => item.id === career.player.clubId) ?? clubs[0] : clubs[0];
   async function openAccount(session = cloudSession) {
     if (!session || !supabaseCareer.configured()) return setScreen("account");
-    try { const remote = await supabaseCareer.load(session.userId, session.token); if (remote && career) { setCloudCareer(remote); setScreen("sync"); } else if (remote) { setCareer(remote); setScreen("career"); } else setScreen("career"); } catch { setToast("Não foi possível ler o save online agora."); }
+    if (syncLock.current) return;
+    syncLock.current = true; setSyncing(true);
+    try {
+      const remote = await supabaseCareer.loadSnapshot(session.userId, session.token);
+      if (remote && career) { setCloudCareer(remote); setScreen("sync"); }
+      else if (remote) { importCareerBackup(localStorage, JSON.stringify(remote)); window.location.reload(); }
+      else if (career) { await supabaseCareer.saveSnapshot(session.userId, session.token, decodePortableCareer(exportCareerBackup(localStorage))); setToast("Carreira sincronizada com a conta."); setScreen("career"); }
+      else { setToast("Nenhuma carreira encontrada. Comece uma carreira para sincronizar."); setScreen("home"); }
+    } catch { setToast("Não foi possível sincronizar a carreira. Os dados locais foram preservados."); setScreen("home"); }
+    finally { syncLock.current = false; setSyncing(false); }
   }
-  function useCloudChoice(which: "local" | "cloud") { if (which === "cloud" && cloudCareer) setCareer(cloudCareer); setCloudCareer(null); setScreen("career"); }
+  async function useCloudChoice(which: "local" | "cloud") {
+    if (!cloudCareer || !cloudSession || syncLock.current) return;
+    syncLock.current = true; setSyncing(true);
+    try {
+      if (which === "cloud") { importCareerBackup(localStorage, JSON.stringify(cloudCareer)); window.location.reload(); return; }
+      await supabaseCareer.saveSnapshot(cloudSession.userId, cloudSession.token, decodePortableCareer(exportCareerBackup(localStorage)));
+      setCloudCareer(null); setToast("Carreira sincronizada com a conta."); setScreen("career");
+    } catch { setToast("Não foi possível sincronizar. Os dados foram preservados; tente novamente."); }
+    finally { syncLock.current = false; setSyncing(false); }
+  }
   if (typeof window !== "undefined" && new URLSearchParams(window.location.search).has("laboratorio")) return <MinigameLaboratory />;
-  if (screen === "home") return <><Start hasCareer={Boolean(career)} cloud={Boolean(cloudSession)} onNew={() => setScreen("create")} onContinue={() => setScreen(resumeScreen)} onAccount={() => setScreen("account")} /><div className="save-tools"><label>IMPORTAR BACKUP<input type="file" accept="application/json" onChange={async(e)=>{const file=e.target.files?.[0];if(!file)return;try{importCareerBackup(localStorage,await file.text());window.location.reload()}catch(error){setToast((error as Error).message)}}}/></label>{toast&&<p role="alert">{toast}</p>}</div></>;
+  if (screen === "home") return <><Start hasCareer={Boolean(career)} cloud={Boolean(cloudSession)} onNew={() => setScreen("create")} onContinue={() => setScreen(resumeScreen)} onAccount={() => { if (cloudSession) void openAccount(cloudSession); else setScreen("account"); }} /><div className="save-tools"><label>IMPORTAR BACKUP<input type="file" accept="application/json" onChange={async(e)=>{const file=e.target.files?.[0];if(!file)return;try{importCareerBackup(localStorage,await file.text());window.location.reload()}catch(error){setToast((error as Error).message)}}}/></label>{typeof window!=="undefined"&&localStorage.getItem(PORTABLE_BACKUP_KEY)&&<button onClick={()=>{try{const raw=localStorage.getItem(PORTABLE_BACKUP_KEY);if(!raw)throw Error("Ainda não há backup anterior à sincronização.");importCareerBackup(localStorage,raw);window.location.reload()}catch(error){setToast((error as Error).message)}}}>RECUPERAR ANTES DA SINCRONIZAÇÃO</button>}{toast&&<p role="alert">{toast}</p>}</div></>;
   if (screen === "create") return <Create onBack={() => setScreen("home")} onCreate={begin} />;
   if (screen === "account") return <Account onBack={() => setScreen("home")} onSignedIn={(session) => { localStorage.setItem(CLOUD_SESSION_KEY, JSON.stringify(session)); setCloudSession(session); openAccount(session); }} />;
-  if (screen === "sync" && cloudCareer && career) return <SyncChoice local={career} cloud={cloudCareer} onChoose={useCloudChoice} />;
+  if (screen === "sync" && cloudCareer && career) return <SyncChoice local={career} cloud={cloudCareer.career} pending={syncing} message={toast} onChoose={useCloudChoice} />;
   if (!career) return null;
   const specialCareerContext = careerSpecialContext(career);
 
@@ -711,7 +731,7 @@ export default function Home() {
   if (screen === "celebration" && celebration) return <Celebration celebration={celebration} onClose={() => { setCelebration(null); advanceFinalQueue(); }} />;
   if (screen === "legacy") return <CareerRetrospective career={career} retired onClose={()=>{setResumeScreen("legacy");setScreen("home")}} onRestart={()=>{setCareer(null);setScreen("home")}} />;
 
-  return <><div className="save-tools"><button onClick={()=>setShowHistory(true)}>VER CARREIRA</button><button onClick={()=>setTrainingMenu(true)}>TREINAR MINIJOGOS</button><button onClick={()=>{let raw:string;try{raw=exportCareerBackup(localStorage)}catch(error){setToast((error as Error).message);return}const url=URL.createObjectURL(new Blob([raw],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="o-rei-backup.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}}>EXPORTAR SAVE</button><label>IMPORTAR SAVE<input type="file" accept="application/json" hidden onChange={async(e)=>{const file=e.target.files?.[0];if(!file)return;try{importCareerBackup(localStorage,await file.text());window.location.reload()}catch(error){setToast((error as Error).message)}}}/></label><button onClick={()=>{try{const raw=localStorage.getItem(BACKUP_KEY);if(!raw)throw Error("Ainda não há backup anterior.");const save=decodeSave(raw);writeSave(localStorage,save);window.location.reload()}catch(error){setToast((error as Error).message)}}}>RECUPERAR BACKUP</button></div>
+  return <><div className="save-tools"><button onClick={()=>setShowHistory(true)}>VER CARREIRA</button><button onClick={()=>setTrainingMenu(true)}>TREINAR MINIJOGOS</button><button onClick={()=>{let raw:string;try{raw=exportCareerBackup(localStorage)}catch(error){setToast((error as Error).message);return}const url=URL.createObjectURL(new Blob([raw],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="o-rei-backup.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}}>EXPORTAR SAVE</button><label>IMPORTAR SAVE<input type="file" accept="application/json" hidden onChange={async(e)=>{const file=e.target.files?.[0];if(!file)return;try{importCareerBackup(localStorage,await file.text());window.location.reload()}catch(error){setToast((error as Error).message)}}}/></label>{typeof window!=="undefined"&&localStorage.getItem(PORTABLE_BACKUP_KEY)&&<button onClick={()=>{try{const raw=localStorage.getItem(PORTABLE_BACKUP_KEY);if(!raw)throw Error("Ainda não há backup anterior à sincronização.");importCareerBackup(localStorage,raw);window.location.reload()}catch(error){setToast((error as Error).message)}}}>RECUPERAR ANTES DA SINCRONIZAÇÃO</button>}<button onClick={()=>{try{const raw=localStorage.getItem(BACKUP_KEY);if(!raw)throw Error("Ainda não há backup anterior.");const save=decodeSave(raw);writeSave(localStorage,save);window.location.reload()}catch(error){setToast((error as Error).message)}}}>RECUPERAR BACKUP</button></div>
   {showHistory&&<CareerRetrospective career={career} onClose={()=>setShowHistory(false)}/>}
   {trainingMenu&&<div className="career-overlay training-overlay" role="dialog" aria-modal="true" aria-label="Centro de treino"><section className="shop-wrap training-wrap"><header className="training-heading"><div><small>O REI · CAMPO DE TREINO</small><h2>Prepare a próxima decisão.</h2><p>Escolha um desafio. A dificuldade pode ser ajustada antes de começar.</p></div><button className="training-close" autoFocus onClick={()=>setTrainingMenu(false)}>Voltar ×</button></header><div className="training-catalog">
     {(career.player.position === 'GOL' ? [{ id: 'pass-shot' as const, name: 'Reposição e defesa', description: 'Distribua a bola e defenda o cruzamento.' }] : [
@@ -752,7 +772,7 @@ function Account({ onBack, onSignedIn }: { onBack: () => void; onSignedIn: (sess
   return <main className="app-shell form-shell"><nav className="topbar"><button className="back-button" onClick={onBack}>← Voltar</button><Brand compact /><span className="step">CONTA</span></nav><section className="form-wrap"><div><div className="eyebrow">SAVE ONLINE</div><h1>Proteja sua carreira.</h1><p>Você pode continuar como visitante ou sincronizar suas temporadas em qualquer dispositivo.</p></div>{!supabaseCareer.configured() ? <p className="field-note">O modo online será liberado quando as chaves do Supabase forem configuradas.</p> : <><button className="button button-primary button-full" onClick={() => supabaseCareer.signInWithGoogle()}>ENTRAR COM GOOGLE</button><label className="field field-wide">E-mail<input value={email} type="email" onChange={(event) => setEmail(event.target.value)} /></label><label className="field field-wide">Senha<input value={password} type="password" minLength={6} onChange={(event) => setPassword(event.target.value)} /></label><div className="start-actions"><button className="button button-primary" disabled={Boolean(pending)} aria-busy={pending === "signIn"} onClick={() => passwordAuth(false)}>ENTRAR</button><button className="button button-ghost" disabled={Boolean(pending)} aria-busy={pending === "signUp"} onClick={() => passwordAuth(true)}>CRIAR CONTA</button></div>{message && <p className="field-note" role="status">{message}</p>}</>}<button className="text-action" onClick={onBack}>CONTINUAR COMO VISITANTE</button></section></main>;
 }
 
-function SyncChoice({ local, cloud, onChoose }: { local: CareerState; cloud: CareerState; onChoose: (choice: "local" | "cloud") => void }) { const card = (label: string, state: CareerState, choice: "local" | "cloud") => <button className="training-card raro" onClick={() => onChoose(choice)}><span className="rarity">{label}</span><b>{state.player.name}</b><div><span>{state.season} · {state.currentCompetition}</span><span>OVR {computeOvr(state.player)} · {state.history.length} temporadas</span></div><i>USAR ESTA CARREIRA →</i></button>; return <main className="app-shell evolution-shell"><section className="evolution-wrap"><div className="eyebrow">CONFLITO DE SAVE</div><h1>Escolha a carreira que deseja manter.</h1><p>A versão não escolhida será substituída pela escolhida na próxima sincronização.</p><div className="card-grid">{card("NESTE DISPOSITIVO", local, "local")}{card("SAVE ONLINE", cloud, "cloud")}</div></section></main>; }
+function SyncChoice({ local, cloud, pending, message, onChoose }: { local: CareerState; cloud: CareerState; pending: boolean; message: string | null; onChoose: (choice: "local" | "cloud") => void }) { const card = (label: string, state: CareerState, choice: "local" | "cloud") => <button className="training-card raro" disabled={pending} onClick={() => onChoose(choice)}><span className="rarity">{label}</span><b>{state.player.name}</b><div><span>{state.season} · {state.currentCompetition}</span><span>OVR {computeOvr(state.player)} · {state.history.length} temporadas</span></div><i>USAR ESTA CARREIRA →</i></button>; return <main className="app-shell evolution-shell"><section className="evolution-wrap"><div className="eyebrow">CONFLITO DE SAVE</div><h1>Escolha a carreira que deseja manter.</h1><p>A versão não escolhida será substituída pela escolhida na próxima sincronização.</p>{message && <p role="alert">{message}</p>}{pending && <p role="status">Sincronizando...</p>}<div className="card-grid">{card("NESTE DISPOSITIVO", local, "local")}{card("SAVE ONLINE", cloud, "cloud")}</div></section></main>; }
 
 type PlayableLeague = (typeof competitions)[number];
 function LeaguePickers({ leagues, leagueId, onChange }: { leagues: PlayableLeague[]; leagueId: string; onChange: (id: string) => void }) {

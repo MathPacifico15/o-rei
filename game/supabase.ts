@@ -1,5 +1,6 @@
 import type { CareerState } from "./types";
 import { decodeSave } from "./persistence";
+import { decodePortableCareer, type PortableCareerSave } from "./special3d-backup";
 
 type SupabaseSession = { access_token: string; user: { id: string; email?: string } };
 
@@ -40,15 +41,24 @@ export const supabaseCareer = {
     if (!response.ok) throw new Error("Sessão inválida.");
     return response.json() as Promise<{ id: string; email?: string }>;
   },
-  async load(userId: string, token: string): Promise<CareerState | null> {
+  async loadSnapshot(userId: string, token: string): Promise<PortableCareerSave | null> {
     const response = await fetch(`${url}/rest/v1/careers?user_id=eq.${encodeURIComponent(userId)}&select=state,updated_at`, { headers: headers(token) });
     if (!response.ok) throw new Error("Não foi possível carregar a carreira online.");
-    const rows = await response.json() as Array<{ state: CareerState }>;
-    return rows[0]?.state ? decodeSave(JSON.stringify(rows[0].state)).career : null;
+    const rows = await response.json() as Array<{ state: unknown }>;
+    return rows[0]?.state ? decodePortableCareer(JSON.stringify(rows[0].state)) : null;
+  },
+  async saveSnapshot(userId: string, token: string, snapshot: PortableCareerSave) {
+    const state = decodePortableCareer(JSON.stringify(snapshot));
+    const response = await fetch(`${url}/rest/v1/careers?on_conflict=user_id`, { method: "POST", headers: { ...headers(token), Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ user_id: userId, state, updated_at: new Date().toISOString() }) });
+    if (!response.ok) throw new Error("Não foi possível sincronizar a carreira online.");
+  },
+  // Existing callers can still exchange a career without a flow or checkpoint.
+  async load(userId: string, token: string): Promise<CareerState | null> {
+    const snapshot = await this.loadSnapshot(userId, token);
+    return snapshot?.career ?? null;
   },
   async save(userId: string, token: string, state: CareerState) {
     decodeSave(JSON.stringify({ version: 8, career: state }));
-    const response = await fetch(`${url}/rest/v1/careers?on_conflict=user_id`, { method: "POST", headers: { ...headers(token), Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ user_id: userId, state, updated_at: new Date().toISOString() }) });
-    if (!response.ok) throw new Error("Não foi possível sincronizar a carreira online.");
+    return this.saveSnapshot(userId, token, { version: 8, career: state });
   },
 };
