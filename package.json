@@ -15,7 +15,7 @@
     "dev:local": "vite --config vite.local.config.ts --port 4183",
     "build:local": "vite build --config vite.local.config.ts",
     "typecheck": "tsc --noEmit --incremental false",
-    "test": "node scripts/verify-career-v8.mjs && node scripts/verify-competition-rules.mjs && node scripts/verify-minigame-system.mjs && node scripts/measure-ovr.mjs && node scripts/verify-vnext-foundation.mjs && node scripts/verify-special3d.mjs && node scripts/verify-onboarding.mjs && node scripts/verify-avatar.mjs && node scripts/verify-match-moments.mjs && node scripts/verify-minigame-moment-bridge.mjs && node scripts/verify-social-life.mjs && node scripts/verify-relationships.mjs && node scripts/verify-family-life.mjs && node scripts/verify-social-arc.mjs && npm run test:calendar",
+    "test": "node scripts/verify-career-v8.mjs && node scripts/verify-competition-rules.mjs && node scripts/verify-brazil-divisions.mjs && node scripts/verify-minigame-system.mjs && node scripts/measure-ovr.mjs && node scripts/verify-vnext-foundation.mjs && node scripts/verify-special3d.mjs && node scripts/verify-onboarding.mjs && node scripts/verify-avatar.mjs && node scripts/verify-match-moments.mjs && node scripts/verify-minigame-moment-bridge.mjs && node scripts/verify-social-life.mjs && node scripts/verify-relationships.mjs && node scripts/verify-family-life.mjs && node scripts/verify-social-arc.mjs && npm run test:calendar",
     "test:calendar": "node scripts/verify-calendar-command.mjs && node scripts/verify-calendar-fixtures.mjs && node scripts/verify-calendar-budget.mjs && node scripts/verify-calendar-career.mjs && node scripts/verify-world-calendar.mjs"
   },
   "dependencies": {

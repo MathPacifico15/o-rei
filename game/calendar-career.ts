@@ -1,4 +1,4 @@
-import { clubs, competitions } from './catalog';
+import { clubDivisionFor, clubIsRegistered, clubs, competitions } from './catalog';
 import { countries } from './countries';
 import { competitionRuleFor, qualifiesForWorldCup, worldCupEligibilityFor, worldCupParticipants } from './competition-rules';
 import { campaignEntries, computeOvr, cupEligible, superMundialEligibleClubs } from './engine';
@@ -215,7 +215,10 @@ const editionWindow = (calendar: CalendarState, competitionId: string) => {
   const start = plusDays(calendar.season.startDate, startOffset);
   return { start, end: competition?.kind === 'state' ? plusDays(calendar.season.startDate, endOffset) : plusDays(calendar.season.endDate, -endOffset) };
 };
-const leagueIdFor = (state: CareerState, clubId: string) => state.leagueAssignments[clubId] ?? clubs.find((club) => club.id === clubId)?.leagueId;
+const leagueIdFor = (state: CareerState, clubId: string) => {
+  const club = clubs.find((item) => item.id === clubId);
+  return club && clubDivisionFor(club, state.leagueAssignments);
+};
 const isTopDivision = (state: CareerState, clubId: string) => {
   const club = clubs.find((item) => item.id === clubId);
   return !!club && leagueIdFor(state, clubId) === competitionRuleFor(club.country)?.topLeague;
@@ -293,7 +296,8 @@ export function startCareerCalendar(state: CareerState): DatedSeasonState {
   let calendar = createCalendar(season);
   const divisions = competitionRuleFor(playerClub.country)?.divisions ?? [league.id];
   for (const divisionId of divisions) {
-    const participants = clubs.filter((club) => leagueIdFor(state, club.id) === divisionId).map((club) => club.id);
+    const participants = clubs.filter((club) => club.country === playerClub.country && clubIsRegistered(club, state.leagueAssignments)
+      && clubDivisionFor(club, state.leagueAssignments) === divisionId).map((club) => club.id);
     if (participants.length < 2) continue;
     calendar = { ...calendar, editions: [...calendar.editions, createCompetitionEdition({
       id: `edition:${divisionId}:${season.startDate}`, competitionId: divisionId, seasonId: season.id,

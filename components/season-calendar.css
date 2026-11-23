@@ -235,3 +235,8 @@
   .season-calendar__fixtures li { grid-template-columns: 72px minmax(0, 1fr); }
   .season-calendar__fixtures strong { grid-column: 2; text-align: left; }
 }
+.season-calendar__fixtures li > span > small {
+  display: block;
+  margin-top: 4px;
+  color: #aebfb7;
+}

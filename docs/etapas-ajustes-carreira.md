@@ -22,6 +22,12 @@ Em 5.000 confrontos simulados com as forças de catálogo (74 e 66) e Santos man
 
 Investigar a composição inicial da Série A e a progressão entre divisões, inclusive Independência-AC, Brusque, Manaus, Ferroviária e Confiança. Preservar os clubes e conferir a temporada e as promoções registradas no save antes de corrigir qualquer escalação.
 
+Novas carreiras começam em 2026 com 20 clubes em cada Série A, B e C e 96 na Série D. Quatro IDs antigos ficam disponíveis para ler saves, mas não entram na inscrição inicial. A Série A começa com 38 rodadas por clube. Independência-AC e Manaus começam na Série D, enquanto Brusque, Ferroviária e Confiança começam na C. [CBF Série A](https://www.cbf.com.br/futebol-brasileiro/times/campeonato-brasileiro/serie-a/2026) · [CBF Série B](https://www.cbf.com.br/futebol-brasileiro/times/campeonato-brasileiro/serie-b/2026) · [CBF Série C](https://www.cbf.com.br/futebol-brasileiro/tabelas/campeonato-brasileiro/serie-c/2026/2013) · [CBF Série D](https://www.cbf.com.br/futebol-brasileiro/noticias/campeonato-brasileiro-serie-d/a/cbf-divulga-grupos-da-serie-d-de-2026)
+
+Um clube muda somente para a divisão vizinha ao fechar a temporada. As novas movimentações ficam registradas com ano e divisão de origem, visíveis junto aos adversários no calendário. Os saves anteriores conservam as divisões e edições gravadas. O jogo mantém o próprio formato de promoção das séries inferiores e simula seus resultados. Na simulação da carreira, um clube iniciado na Série D pode chegar à A em 2029 com três acessos seguidos.
+
+Validação de domínio com `node scripts/verify-brazil-divisions.mjs`. Para conferir no Chrome o seletor inicial e o acesso no calendário após recarga, execute `npm run build:local` e `node scripts/verify-brazil-divisions.mjs --browser`.
+
 ## Passo 6 — Travamento da carreira
 
 Reproduzir a interrupção do jogo a partir do save e identificar a etapa, o calendário e eventuais erros. Corrigir a causa preservando o progresso e testar a continuação após recarga.

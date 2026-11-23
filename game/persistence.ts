@@ -137,6 +137,7 @@ const careerSchema=z.object({
  nationalTeam:z.object({games:finite,goals:finite,assists:finite,titles:z.array(z.string())}).passthrough(),
  clubHistory:z.array(z.object({clubId:z.string(),titles:z.array(z.string())})),
  leagueAssignments:z.record(z.string(),z.string()),leagueTables:z.record(z.string(),z.object({entries:z.array(z.object({clubId:z.string(),points:finite,position:finite}).passthrough())}).passthrough()),
+ divisionMovements:z.array(z.object({season:z.number().int().min(1900).max(9999),clubId:z.string().min(1),from:z.string().min(1),to:z.string().min(1)}).strict()).optional(),
 }).passthrough();
 
 export interface CareerFlow {

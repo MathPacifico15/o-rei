@@ -29,7 +29,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { careerSceneTemplate, sceneSeed, type FrozenMoment, type SceneTemplate } from "@/game/special3d";
 import { avatarUniformKit, defaultAvatarIdentity, parseAvatarIdentity, toSceneAvatar, validateAthleteName, type AvatarIdentity } from "@/game/avatar";
 import { bestCompletedTrial, buildYouthRecord, confirmTrial, newTrialState, trialProfiles, youthAttributes, type TrialProfile, type TrialState } from "@/game/onboarding";
-import { youthTrophyCandidates } from "@/game/catalog";
+import { clubDivisionFor, initialCareerClubs, youthTrophyCandidates } from "@/game/catalog";
 import { AvatarPreview } from "@/components/avatar-preview";
 import { AvatarCustomizer } from "@/components/avatar-customizer";
 import { OnboardingTrial } from "@/components/onboarding-trial";
@@ -73,6 +73,8 @@ function calendarView(career: CareerState): SeasonCalendarEdition[] {
   const dated = career.datedSeason;
   if (!dated) return [];
   const clubIds = new Set(dated.clubStints.map((stint) => stint.clubId));
+  const previousMovements = new Map((career.divisionMovements ?? [])
+    .filter((movement) => movement.season < career.season).map((movement) => [movement.clubId, movement]));
   clubIds.add(career.player.clubId);
   const nationalId = `national-${countries.find((country) => country.name === career.player.nationality)?.code ?? 'PLAYER'}`;
   clubIds.add(nationalId);
@@ -115,9 +117,18 @@ function calendarView(career: CareerState): SeasonCalendarEdition[] {
         eliminatedAt: elimination?.date, eliminationReason,
         fixtures: fixtures.map((fixture) => {
           const opponentId = fixture.homeId === clubId ? fixture.awayId : fixture.homeId;
+          const opponent = clubs.find((club) => club.id === opponentId);
+          const movement = previousMovements.get(opponentId);
+          const previousDivision = competitions.find((item) => item.id === movement?.from);
+          const opponentDivisionNote = edition.format === 'league' && opponent
+            ? movement?.to === edition.competitionId && previousDivision && competition
+              ? `${previousDivision.tier > competition.tier ? 'Acesso' : 'Rebaixamento'} em ${movement.season} · ${previousDivision.name}`
+              : opponent.leagueId !== edition.competitionId ? 'Divisão registrada na carreira' : undefined
+            : undefined;
           return { id: fixture.id, date: fixture.date, phase: fixture.phase,
-            opponentName: clubs.find((club) => club.id === opponentId)?.name
+            opponentName: opponent?.name
               ?? countries.find((country) => `national-${country.code}` === opponentId)?.name ?? opponentId,
+            opponentDivisionNote,
             status: fixture.status === 'complete' ? 'played' as const : 'scheduled' as const,
             homeGoals: fixture.score ? totalMatchGoals(fixture.score).home : undefined, awayGoals: fixture.score ? totalMatchGoals(fixture.score).away : undefined,
             homeAggregate: fixture.score?.aggregate?.home, awayAggregate: fixture.score?.aggregate?.away,
@@ -192,7 +203,7 @@ function createInitialState(data: { name: string; position: Position; club: Club
   const startingSalary = initialSalary(data.club);
   const avatar = parseAvatarIdentity(data.avatar, 16);
   const player: Player = { id: `jogador-${seed}`, name: validateAthleteName(data.name), avatar, nationality: data.nationality, position: data.position, preferredFoot: data.foot, heightCm: Math.max(155, Math.min(210, Math.round(data.height))), shirtNumber: Math.max(1, Math.min(99, Math.round(data.shirt))), age: 16, clubId: data.club.id, attributes: data.mode === "generational" ? generationalAttributes(data.position, seed) : baseAttributes(), form: 68, fame: 3, salary: startingSalary, marketValue: 400000, games: 0, goals: 0, assists: 0, cleanSheets: 0, saves: 0, titles: [], awards: [], clubIdolatry: { [data.club.id]: 12 }, judasAt: [], injuries: 0, benchAppearances: 0, nationalTeamGames: 0, nationalTeamGoals: 0, nationalTeamAssists: 0 };
-  return { seed, season: 2026, evolutionRulesVersion: 2, onboarding: { version: 1, stage: 'trial', trial: newTrialState(seed, data.position), profile: data.profile }, initialClubId: data.club.id, renewalCount: 0, player, history: [], clubHistory: [{ clubId: data.club.id, titles: [] }], currentCompetition: competitions.find((entry) => entry.id === data.club.leagueId)?.name ?? "Campeonato Nacional", mode: data.mode, playStyle: data.playStyle ?? "mixed", miniGameHistory: [], balance: 0, contract: { clubId: data.club.id, monthlySalary: startingSalary, seasonsRemaining: 3, role: "promessa", expectedMinutes: 28 }, leagueAssignments: Object.fromEntries(clubs.map((club) => [club.id, club.leagueId])), leagueTables: {}, shop: { ownedPermanent: [], activeSeasonal: [], freeUses: [] }, nationalTeam: { games: 0, goals: 0, assists: 0, titles: [] }, originCountry: data.club.country, highestOvr: computeOvr(player), clubStrengthAdjustments: {}, clubDynamics: {}, clubHonors: {}, recentEventIds: [], recentCardIds: [], recentMiniGameIds: [], campaignQualifications: {}, competitionWinners: {}, campaignMiniGames: {}, resolvedDecisionIds: [], lastWorldMiniGames: {}, saveVersion: 8 };
+  return { seed, season: 2026, evolutionRulesVersion: 2, onboarding: { version: 1, stage: 'trial', trial: newTrialState(seed, data.position), profile: data.profile }, initialClubId: data.club.id, renewalCount: 0, player, history: [], clubHistory: [{ clubId: data.club.id, titles: [] }], currentCompetition: competitions.find((entry) => entry.id === data.club.leagueId)?.name ?? "Campeonato Nacional", mode: data.mode, playStyle: data.playStyle ?? "mixed", miniGameHistory: [], balance: 0, contract: { clubId: data.club.id, monthlySalary: startingSalary, seasonsRemaining: 3, role: "promessa", expectedMinutes: 28 }, leagueAssignments: Object.fromEntries(initialCareerClubs.map((club) => [club.id, club.leagueId])), leagueTables: {}, shop: { ownedPermanent: [], activeSeasonal: [], freeUses: [] }, nationalTeam: { games: 0, goals: 0, assists: 0, titles: [] }, originCountry: data.club.country, highestOvr: computeOvr(player), clubStrengthAdjustments: {}, clubDynamics: {}, clubHonors: {}, recentEventIds: [], recentCardIds: [], recentMiniGameIds: [], campaignQualifications: {}, competitionWinners: {}, campaignMiniGames: {}, resolvedDecisionIds: [], lastWorldMiniGames: {}, saveVersion: 8 };
 }
 
 export default function Home() {
@@ -847,7 +858,7 @@ function LeaguePickers({ leagues, leagueId, onChange }: { leagues: PlayableLeagu
         {flag(selected)}<span id="league-value">{selected.name}</span><b>⌄</b>
       </button>
       {open === "league" && <div className="country-menu" onKeyDown={event => { if (event.key === "Escape") setOpen(null); }}><div className="country-options">{countryLeagues.map(league => <button type="button" key={league.id} onClick={() => { onChange(league.id); setOpen(null); }}>{flag(league)}<span>{league.name}</span></button>)}</div></div>}
-      <small className="field-note">{selected.country} · {clubs.filter(club => clubCompetesIn(club, selected.id)).length} clubes nesta edição</small>
+      <small className="field-note">{selected.country} · {initialCareerClubs.filter(club => clubCompetesIn(club, selected.id)).length} clubes nesta edição</small>
     </div>
   </>;
 }
@@ -858,9 +869,9 @@ function Create({ onBack, onCreate }: { onBack: () => void; onCreate: (data: Par
   const [profile, setProfile] = useState<TrialProfile>("equilibrado");
   const [createError, setCreateError] = useState("");
   const [name, setName] = useState("Matheus"), [position, setPosition] = useState<Position>("MEI"), [leagueId, setLeagueId] = useState("bra-a"), [clubId, setClubId] = useState("santos"), [nationality, setNationality] = useState("Brasil"), [foot, setFoot] = useState<Player["preferredFoot"]>("Direito"), [height, setHeight] = useState(178), [shirt, setShirt] = useState(10), [generational, setGenerational] = useState(false), [countryOpen, setCountryOpen] = useState(false), [countrySearch, setCountrySearch] = useState("");
-  const playableCompetitions = competitions.filter((competition) => competition.selectable && clubs.some((club) => clubCompetesIn(club, competition.id)));
-  const leagueClubs = clubs.filter((club) => clubCompetesIn(club, leagueId)); const selected = leagueClubs.find((club) => club.id === clubId) ?? leagueClubs[0] ?? clubs[0];
-  function switchLeague(next: string) { const first = clubs.find((club) => clubCompetesIn(club, next)); if (first) { setLeagueId(next); setClubId(first.id); } }
+  const playableCompetitions = competitions.filter((competition) => competition.selectable && initialCareerClubs.some((club) => clubCompetesIn(club, competition.id)));
+  const leagueClubs = initialCareerClubs.filter((club) => clubCompetesIn(club, leagueId)); const selected = leagueClubs.find((club) => club.id === clubId) ?? leagueClubs[0] ?? clubs[0];
+  function switchLeague(next: string) { const first = initialCareerClubs.find((club) => clubCompetesIn(club, next)); if (first) { setLeagueId(next); setClubId(first.id); } }
   const selectedCountry = countries.find((country) => country.name === nationality) ?? countries.find((country) => country.code === "BR")!;
   const visibleCountries = countries.filter((country) => country.name.toLocaleLowerCase("pt-BR").includes(countrySearch.toLocaleLowerCase("pt-BR")));
   return <main className="app-shell form-shell"><nav className="topbar"><button className="back-button" onClick={onBack}>← Voltar</button><Brand compact /><span className="step">01 / 03</span></nav><section className="form-wrap"><div><div className="eyebrow">FICHA DE INSCRIÇÃO</div><h1>Crie seu atleta.</h1><p>A peneira define a idade da promoção. Todos chegam ao profissional; o desempenho define o começo da trajetória.</p></div><div className="form-grid"><label className="field field-wide">Nome do atleta<input value={name} maxLength={24} onChange={(e) => setName(e.target.value)} /></label><div className="field country-field"><span>Nacionalidade</span><button type="button" className="country-trigger" onClick={() => setCountryOpen(!countryOpen)}><img src={`https://flagcdn.com/w40/${selectedCountry.code.toLowerCase()}.png`} alt="" /><span>{selectedCountry.name}</span><b>⌄</b></button>{countryOpen && <div className="country-menu"><input autoFocus value={countrySearch} onChange={(event) => setCountrySearch(event.target.value)} placeholder="Buscar país" aria-label="Buscar país" /> <div className="country-options">{visibleCountries.map((country) => <button type="button" key={country.code} onClick={() => { setNationality(country.name); setCountryOpen(false); setCountrySearch(""); }}><img src={`https://flagcdn.com/w40/${country.code.toLowerCase()}.png`} alt={`Bandeira de ${country.name}`} /><span>{country.name}</span></button>)}</div></div>}</div><label className="field">Pé dominante<select value={foot} onChange={(e) => setFoot(e.target.value as Player["preferredFoot"])}><option>Direito</option><option>Esquerdo</option><option>Ambidestro</option></select></label><div className="field field-wide"><span>Posição principal</span><div className="position-grid">{positions.map((item) => <button key={item.id} onClick={() => { setPosition(item.id); setProfile("equilibrado"); }} className={`position-choice ${position === item.id ? "selected" : ""}`}>{item.label}</button>)}</div></div><label className="field">Altura<input type="number" min={155} max={210} value={height} onChange={(e) => setHeight(Number(e.target.value))} /></label><label className="field">Camisa<input type="number" min={1} max={99} value={shirt} onChange={(e) => setShirt(Number(e.target.value))} /></label><LeaguePickers leagues={playableCompetitions} leagueId={leagueId} onChange={switchLeague} /><div className="field field-wide"><span>Clube de início</span><div className="club-picker">{leagueClubs.map((club) => <button key={club.id} onClick={() => setClubId(club.id)} className={`club-choice ${clubId === club.id ? "selected" : ""}`}><ClubCrest club={club} small /><span>{club.name}</span><small>FOR {club.strength}</small></button>)}</div></div></div><AvatarCustomizer identity={avatar} onChange={setAvatar} name={name} number={shirt}/><fieldset className="play-style-choice"><legend>Perfil técnico inicial</legend><p>O bônus da peneira será aplicado aos atributos da posição. OVR continua calculado pelos 12 atributos.</p><div>{trialProfiles[position].map(item=><button type="button" key={item.id} aria-pressed={profile===item.id} onClick={()=>setProfile(item.id)}><b>{item.label}</b><small>{item.description}</small></button>)}</div></fieldset><fieldset className="play-style-choice"><legend>Seu jeito de decidir</legend><p>Vale para as finais comuns. Mundiais têm desafios próprios. A escolha fica com você até o fim da carreira.</p><div>{(["skill","mixed","luck"] as PlayStyle[]).map(style=><button type="button" key={style} aria-pressed={playStyle===style} onClick={()=>setPlayStyle(style)}><b>{playStyleLabels[style]}</b><small>{style==="skill"?"Memória, timing e precisão":style==="luck"?"Leitura, escolha e chance":"Alterne as duas maneiras de jogar"}</small></button>)}</div></fieldset><label className="generational-option field-wide"><input type="checkbox" checked={generational} onChange={(event) => setGenerational(event.target.checked)} /><span><b>✦ CRAQUE GERACIONAL</b><small>Começo técnico mais forte e evolução de carreira mais rápida.</small></span></label><button className="button button-primary button-full" onClick={() => { try { validateAthleteName(name); parseAvatarIdentity(avatar, 16); onCreate({ name, position, club: selected, foot, height, shirt, nationality, mode: generational ? "generational" : "normal", playStyle, avatar, profile }); } catch(error) { setCreateError(error instanceof Error ? error.message : "Dados do atleta inválidos."); } }}>ENTRAR NA PENEIRA <span>→</span></button>{createError&&<p role="alert" className="field-note">{createError}</p>}</section></main>;
@@ -881,7 +892,7 @@ function Career({ career, club, result, event, seasonSummary, seasonConsequences
   const top = positionAttributeKeys[player.position].map((key) => [key, player.attributes[key]] as const);
   const seasonGames = result?.games ?? player.games, seasonGoals = result?.goals ?? player.goals, seasonAssists = result?.assists ?? player.assists;
   const seasonRating = (5.4 + (player.form / 100) * 2.3 + Math.min(1.2, (seasonGoals + seasonAssists) / Math.max(1, seasonGames) * .8)).toFixed(1);
-  const currentLeague = competitions.find((entry) => entry.id === (career.leagueAssignments[club.id] ?? club.leagueId));
+  const currentLeague = competitions.find((entry) => entry.id === clubDivisionFor(club, career.leagueAssignments));
   const upgradeCards = chooseUpgradeCards(player.position, cardHandSeed(career), career.recentCardIds);
   return <main className="app-shell career-shell dashboard-shell">
     <div className="dashboard-grid">

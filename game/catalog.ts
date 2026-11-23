@@ -294,6 +294,17 @@ function clubCompetitions(club: Club) {
 export const clubs: Club[] = [...new Map([...rosterClubs, ...currentFeaturedClubs].map((club) => [`${club.leagueId}:${club.name}`, club])).values()]
   .map((club) => ({ ...club, competitionIds: clubCompetitions(club), youthPotential: Math.max(0, Math.min(100, Math.round(club.strength * .7 + club.reputation * .3))) }));
 
+// Keep these IDs resolvable for old saves, records and pending offers.
+const legacyBrazilianClubIds = new Set(['ponte-preta', 'nautico', 'santa-cruz', 'portuguesa']);
+export const initialCareerClubs = clubs.filter((club) => !legacyBrazilianClubIds.has(club.id));
+export function clubDivisionFor(club: Club, assignments?: Readonly<Record<string, string>>) {
+  return assignments?.[club.id] ?? club.leagueId;
+}
+
+export function clubIsRegistered(club: Club, assignments?: Readonly<Record<string, string>>) {
+  return !legacyBrazilianClubIds.has(club.id) || Object.hasOwn(assignments ?? {}, club.id);
+}
+
 export function clubCompetesIn(club: Club, competitionId: string) {
   return club.leagueId === competitionId || club.competitionIds?.includes(competitionId) === true;
 }

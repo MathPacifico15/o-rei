@@ -165,6 +165,14 @@ export interface PendingDivisionSettlement {
   playerLeagueId: string;
 }
 
+/** A move earned at the end of the named season, applied to the following edition. */
+export interface DivisionMovement {
+  season: number;
+  clubId: string;
+  from: string;
+  to: string;
+}
+
 /** Valores que evoluem somente dentro da carreira, sem mudar o catálogo base. */
 export interface ClubDynamics {
   strength: number;
@@ -382,6 +390,7 @@ export interface CareerState {
   loan?: LoanSpell;
   /** Divisão atual de cada clube dentro desta carreira. */
   leagueAssignments: Record<string, string>;
+  divisionMovements?: DivisionMovement[];
   leagueTables: Record<string, LeagueTable>;
   /** A pirâmide do país do jogador só fecha após acesso/permanência. */
   pendingDivisionSettlement?: PendingDivisionSettlement;

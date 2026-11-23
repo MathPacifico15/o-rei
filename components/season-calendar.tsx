@@ -8,6 +8,7 @@ export interface SeasonCalendarFixture {
   date: string;
   phase: string;
   opponentName: string;
+  opponentDivisionNote?: string;
   status: "scheduled" | "played" | "postponed" | "cancelled";
   homeGoals?: number;
   awayGoals?: number;
@@ -180,7 +181,8 @@ export function SeasonCalendar({ seasonStart, seasonEnd, currentDate, editions, 
             <summary>Ver jogos de {edition.competitionName}</summary>
             <ol>{edition.fixtures.map((fixture) => <li key={fixture.id}>
               <time dateTime={fixture.date}>{formatDate(fixture.date) ?? fixture.date}</time>
-              <span>{calendarPhaseLabel(fixture.phase)} · {fixture.isHome === undefined ? "" : fixture.isHome ? "Casa · " : "Fora · "}{fixture.opponentName}</span>
+              <span>{calendarPhaseLabel(fixture.phase)} · {fixture.isHome === undefined ? "" : fixture.isHome ? "Casa · " : "Fora · "}{fixture.opponentName}
+                {fixture.opponentDivisionNote && <small>{fixture.opponentDivisionNote}</small>}</span>
               <strong>{fixtureLabel(fixture)}</strong>
             </li>)}</ol>
           </details>}
