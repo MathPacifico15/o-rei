@@ -125,17 +125,26 @@ try {
   const european = run('liverpool', 17, false);
   assert.ok(first.eliminated > 0, 'elimination path observed');
   assert.ok(second.champions > 0, 'champion path observed');
-  let moved = enterDatedSeason(makeState('flamengo', championSeed));
-  let transferSteps = 0;
-  while (!moved.datedSeason.monthly.processedMonths.includes('2026-06') && transferSteps++ < 20) {
-    const step = advanceCareerCalendar(moved, `before-transfer:${transferSteps}`);
-    moved = step.state;
-    if (step.pendingFixture) moved = resolvePlayable(moved, step.pendingFixture, true);
-    if (step.pendingEvent) moved = resolveCalendarCareerEvent(moved, step.pendingEvent.id, 0, answerFor(moved, step.pendingEvent.id));
+  const prepareJuneTransfer = (seed) => {
+    let state = enterDatedSeason(makeState('flamengo', seed));
+    let steps = 0;
+    while (!state.datedSeason.monthly.processedMonths.includes('2026-06') && steps++ < 20) {
+      const step = advanceCareerCalendar(state, `before-transfer:${steps}`);
+      state = step.state;
+      if (step.pendingFixture) state = resolvePlayable(state, step.pendingFixture, true);
+      if (step.pendingEvent) state = resolveCalendarCareerEvent(state, step.pendingEvent.id, 0, answerFor(state, step.pendingEvent.id));
+    }
+    assert.ok(state.datedSeason.monthly.processedMonths.includes('2026-06'), 'June finished before transfer');
+    const titles = calendarCampaigns(state.datedSeason, 'flamengo').filter((campaign) => campaign.status === 'champion');
+    return { state, steps, titles };
+  };
+  // An annual champion can win in December. This scenario needs a title by June.
+  let transferScenario = prepareJuneTransfer(championSeed);
+  for (let seed = 1; seed <= 20 && !transferScenario.titles.length; seed++) {
+    if (seed !== championSeed) transferScenario = prepareJuneTransfer(seed);
   }
-  assert.ok(moved.datedSeason.monthly.processedMonths.includes('2026-06'), 'June finished before transfer');
-  const titlesBeforeTransfer = calendarCampaigns(moved.datedSeason, 'flamengo')
-    .filter((campaign) => campaign.status === 'champion');
+  let { state: moved, steps: transferSteps } = transferScenario;
+  const titlesBeforeTransfer = transferScenario.titles;
   assert.ok(titlesBeforeTransfer.length > 0, 'player wins a title before leaving Flamengo');
   const oldBudget = structuredClone(moved.datedSeason.attention);
   const oldLedger = structuredClone(moved.datedSeason.monthly.ledger);

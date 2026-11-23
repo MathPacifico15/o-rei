@@ -33,7 +33,7 @@ import { youthTrophyCandidates } from "@/game/catalog";
 import { AvatarPreview } from "@/components/avatar-preview";
 import { AvatarCustomizer } from "@/components/avatar-customizer";
 import { OnboardingTrial } from "@/components/onboarding-trial";
-import { SeasonCalendar, type SeasonCalendarEdition } from "@/components/season-calendar";
+import { calendarPhaseLabel, SeasonCalendar, type SeasonCalendarEdition } from "@/components/season-calendar";
 import { advanceCareerCalendar, calendarCampaigns, calendarLeagueTables, calendarNationalCampaign, calendarNationalPerformance, calendarPlayerPerformance, enterDatedSeason, resolveCalendarCareerEvent, resolveCareerCalendarFinal, resolveCareerCalendarSpecialFinal, transferWithinCalendar } from "@/game/calendar-career";
 import { nextCalendarAdvanceId } from "@/game/calendar-command";
 import { clubEditionStatus, totalMatchGoals } from "@/game/calendar-fixtures";
@@ -87,20 +87,32 @@ function calendarView(career: CareerState): SeasonCalendarEdition[] {
       const completed = fixtures.filter((fixture) => fixture.status === 'complete');
       const row = edition.standings.find((item) => item.clubId === clubId);
       const next = fixtures.filter((fixture) => fixture.status === 'scheduled').sort((a,b) => a.date.localeCompare(b.date))[0];
-      const eliminatedAt = edition.eliminated[clubId]?.date;
+      const elimination = edition.eliminated[clubId];
+      const eliminationMatch = completed.find((fixture) => fixture.id === elimination?.fixtureId);
+      const eliminationOpponent = eliminationMatch?.decisive
+        ? (eliminationMatch.homeId === clubId ? eliminationMatch.awayId : eliminationMatch.homeId) : undefined;
+      const eliminationOpponentName = clubs.find((item) => item.id === eliminationOpponent)?.name
+        ?? countries.find((item) => `national-${item.code}` === eliminationOpponent)?.name;
+      const eliminationMethod = eliminationMatch?.score?.penalties ? ' nos pênaltis'
+        : eliminationMatch?.score?.extraTime
+          && eliminationMatch.score.extraTime.home !== eliminationMatch.score.extraTime.away ? ' na prorrogação'
+          : eliminationMatch?.score?.aggregate ? ' no agregado' : '';
+      const eliminationReason = elimination && (eliminationOpponentName
+        ? `Eliminado por ${eliminationOpponentName}${eliminationMethod} · ${calendarPhaseLabel(eliminationMatch!.phase)}`
+        : edition.format === 'external' ? 'Eliminado na fase de grupos' : 'Campanha encerrada');
       return {
         id: edition.id, competitionName: competition?.name ?? edition.competitionId,
         category: edition.competitionId === 'wc' ? 'SELEÇÃO' : edition.competitionId === 'cwc' ? 'MUNDIAL'
           : competition?.kind === 'league' ? 'LIGA' : competition?.kind === 'state' ? 'ESTADUAL' : competition?.kind === 'continental' ? 'CONTINENTAL' : 'COPA',
         format: edition.format === 'league' ? 'league' as const : 'knockout' as const, startDate: edition.start, endDate: edition.end,
         status: status === 'champion' ? 'champion' as const : status === 'eliminated' ? 'eliminated' as const : edition.status === 'complete' ? 'completed' as const : edition.status === 'scheduled' ? 'scheduled' as const : 'active' as const,
-        phase: edition.format === 'league' ? `Rodada ${completed.length}` : next?.phase ?? completed.at(-1)?.phase ?? 'Inscrito',
+        phase: edition.format === 'league' ? `Rodada ${completed.length}` : calendarPhaseLabel(next?.phase ?? completed.at(-1)?.phase ?? 'Inscrito'),
         nextDate: next?.date, completedRounds: completed.length, totalRounds: fixtures.length,
         points: row?.points, position: row?.position,
         completedPhases: completed.length, totalPhases: edition.format === 'external'
           ? edition.competitionId === 'wc' ? 8 : 7
           : edition.format === 'knockout' ? Math.ceil(Math.log2(edition.participants.length)) : undefined,
-        eliminatedAt, eliminationReason: eliminatedAt ? `Eliminado em ${completed.at(-1)?.phase ?? 'mata-mata'}` : undefined,
+        eliminatedAt: elimination?.date, eliminationReason,
         fixtures: fixtures.map((fixture) => {
           const opponentId = fixture.homeId === clubId ? fixture.awayId : fixture.homeId;
           return { id: fixture.id, date: fixture.date, phase: fixture.phase,
@@ -108,6 +120,7 @@ function calendarView(career: CareerState): SeasonCalendarEdition[] {
               ?? countries.find((country) => `national-${country.code}` === opponentId)?.name ?? opponentId,
             status: fixture.status === 'complete' ? 'played' as const : 'scheduled' as const,
             homeGoals: fixture.score ? totalMatchGoals(fixture.score).home : undefined, awayGoals: fixture.score ? totalMatchGoals(fixture.score).away : undefined,
+            homeAggregate: fixture.score?.aggregate?.home, awayAggregate: fixture.score?.aggregate?.away,
             homePenalties: fixture.score?.penalties?.home, awayPenalties: fixture.score?.penalties?.away, isHome: fixture.homeId === clubId };
         }),
       };
@@ -947,7 +960,7 @@ function SeasonCampaignBoard({ result, consequences }: { result: SeasonResult; c
       <div className="campaign-grid">{result.campaigns.map((campaign) => <article className={`campaign-card ${campaignTone(campaign.status)}`} key={campaign.id}>
         <header><div><small>{campaign.category.toUpperCase()}</small><b>{campaign.competitionName}</b></div><strong>{statusLabel(campaign.status)}</strong></header>
         <p>Classificação: {campaign.qualification.source}</p><div className="campaign-stage"><span>FASE FINAL</span><b>{campaign.phase}</b></div>
-        {campaign.matches.length ? <div className="campaign-matches">{campaign.matches.map((match, index) => <div className={`campaign-match ${match.result}`} key={`${match.phase}-${match.opponentName}-${index}`}><small>{match.phase}</small><span>{match.opponentName}</span><b>{match.playerGoals ?? "—"}–{match.opponentGoals ?? "—"}</b></div>)}</div> : <p className="campaign-empty">Campanha ainda sem partidas registradas.</p>}
+        {campaign.matches.length ? <div className="campaign-matches">{campaign.matches.map((match, index) => <div className={`campaign-match ${match.result}`} key={match.id ?? `${match.phase}-${match.opponentName}-${index}`}><small>{calendarPhaseLabel(match.phase)}</small><span>{match.opponentName}{match.penaltyShootout === 'won' ? ' · Vitória nos pênaltis' : match.penaltyShootout === 'lost' ? ' · Derrota nos pênaltis' : ''}</span><b>{match.playerGoals ?? "—"}–{match.opponentGoals ?? "—"}</b></div>)}</div> : <p className="campaign-empty">Campanha ainda sem partidas registradas.</p>}
         {campaign.groupTable ? <details className="campaign-group"><summary>VER CLASSIFICAÇÃO DO GRUPO</summary><div>{campaign.groupTable.map((row) => <p key={`${row.position}-${row.name}`}><b>{row.position}º</b><span>{row.name}</span><small>SG {row.goalDifference >= 0 ? "+" : ""}{row.goalDifference} · GP {row.goalsFor}</small><strong>{row.points} pts</strong></p>)}</div></details> : null}
         {campaign.groups?.length ? <details className="campaign-groups"><summary>VER TODOS OS {campaign.groups.length} GRUPOS</summary>{campaign.groups.map((group) => <div key={group.name}><b>{group.name}</b><span>{group.participantIds.map((id) => campaign.participants?.find((participant) => participant.id === id)?.name ?? id).join(" · ")}</span></div>)}</details> : null}
         {campaign.participants?.length ? <small className="campaign-field">{campaign.participants.length} participantes congelados · vaga: {campaign.qualification.source}</small> : null}

@@ -22,6 +22,7 @@ export interface CompetitionEdition {
   participants: string[]; fixtures: Fixture[]; standings: LeagueTableEntry[];
   status: "scheduled" | "active" | "complete"; winnerId?: string;
   format: EditionFormat; seed: number; pointsForWin: number; tiePolicy?: TiePolicy;
+  scoringModel?: "knockout-v2";
   eliminated: Record<string, { date: string; fixtureId: string }>;
   /** Only the current knockout round is scheduled; later entrants are never guessed. */
   currentRound: number; roundByes: string[];
@@ -113,6 +114,7 @@ export function createCompetitionEdition(input: EditionInput): CompetitionEditio
     participants: [...input.participants], fixtures: [], standings: [], status: "scheduled", format: input.format,
     seed: input.seed, pointsForWin: competitionRuleFor(competition.country)?.pointsForWin ?? 3,
     tiePolicy: input.tiePolicy, eliminated: {}, currentRound: 0, roundByes: [],
+    ...(input.format === "knockout" ? { scoringModel: "knockout-v2" } : {}),
   };
   if (input.format === "external") return edition;
   const ordered = seededOrder(edition, edition.participants);
@@ -205,8 +207,10 @@ function progressWorldEdition(edition: CompetitionEdition): CompetitionEdition {
       qualified.push(...thirds.slice(0, 8).map((row) => row.id));
     }
     const eliminated = { ...edition.eliminated };
-    for (const id of edition.participants.filter((item) => !qualified.includes(item)))
-      eliminated[id] = { date: groupFixtures.at(-1)!.date, fixtureId: groupFixtures.at(-1)!.id };
+    for (const id of edition.participants.filter((item) => !qualified.includes(item))) {
+      const lastMatch = groupFixtures.filter((fixture) => fixture.homeId === id || fixture.awayId === id).at(-1)!;
+      eliminated[id] = { date: lastMatch.date, fixtureId: lastMatch.id };
+    }
     return scheduleWorldRound({ ...edition, eliminated }, qualified, 1);
   }
   const roundFixtures = edition.fixtures.filter((fixture) => fixture.id.startsWith(`${edition.id}:round:${edition.currentRound}:`));
@@ -225,6 +229,9 @@ function validateScore(score: FixtureScore, decisive: boolean, fixture: Fixture)
     if (value !== undefined && (!Number.isInteger(value) || value < 0)) throw new Error("Placar inválido");
   }
   const home = score.aggregate?.home ?? score.home, away = score.aggregate?.away ?? score.away;
+  if (!decisive && (score.aggregate || score.extraTime || score.penalties)) throw new Error("Desempate fora do jogo decisivo");
+  if (score.aggregate && (home < score.home || away < score.away)) throw new Error("Agregado inferior ao placar");
+  if (score.penalties && score.penalties.home === score.penalties.away) throw new Error("Disputa de pênaltis sem vencedor");
   if (score.extraTime && home !== away) throw new Error("Prorrogação sem empate");
   if (score.penalties && (!score.extraTime ? home !== away : home + score.extraTime.home !== away + score.extraTime.away)) throw new Error("Pênaltis sem empate");
   if (decisive && !winningId(fixture, score)) throw new Error("Mata-mata precisa de vencedor");
@@ -378,7 +385,7 @@ export function participationForRole(role: ContractRole, expectedMinutes: number
   return draw < probability;
 }
 
-function poisson(lambda: number, draw: number): number {
+export function sampleMatchGoals(lambda: number, draw: number): number {
   let probability = Math.exp(-lambda);
   let cumulative = probability;
   let goals = 0;
@@ -390,23 +397,27 @@ function poisson(lambda: number, draw: number): number {
   return goals;
 }
 
+export function matchGoalRates(homeStrength: number, awayStrength: number, scoringModel?: CompetitionEdition["scoringModel"]) {
+  if (![homeStrength, awayStrength].every(Number.isFinite)) throw new Error("Força de clube ausente");
+  const difference = clamp(homeStrength + 3, 1, 100) - clamp(awayStrength - 3, 1, 100);
+  const strengthWeight = scoringModel === "knockout-v2" ? .04 : .025;
+  return { home: clamp(1.25 + difference * strengthWeight, .35, 3.20),
+    away: clamp(1.25 - difference * strengthWeight, .35, 3.20) };
+}
+
 /** Isolated match randomness: other event/store domains cannot reshuffle a fixture. */
 export function simulateFixtureScore(edition: CompetitionEdition, fixtureId: string, strengths: Record<string, number>): FixtureScore {
   const fixture = edition.fixtures.find((item) => item.id === fixtureId);
   if (!fixture) throw new Error("Partida inexistente");
-  const homeStrength = strengths[fixture.homeId], awayStrength = strengths[fixture.awayId];
-  if (!Number.isFinite(homeStrength) || !Number.isFinite(awayStrength)) throw new Error("Força de clube ausente");
-  const diff = clamp(homeStrength + 3, 1, 100) - clamp(awayStrength - 3, 1, 100);
-  const lambdaHome = clamp(1.25 + diff * .025, .35, 3.20);
-  const lambdaAway = clamp(1.25 - diff * .025, .35, 3.20);
+  const rates = matchGoalRates(strengths[fixture.homeId], strengths[fixture.awayId], edition.scoringModel);
   const draw = (domain: string, clubId: string) => domainSeed(edition.seed, edition.seasonId, domain,
     `${fixture.id}:${clubId}`, 0) / 0x1_0000_0000;
-  const home = poisson(lambdaHome, draw("fixture-goals", fixture.homeId));
-  const away = poisson(lambdaAway, draw("fixture-goals", fixture.awayId));
+  const home = sampleMatchGoals(rates.home, draw("fixture-goals", fixture.homeId));
+  const away = sampleMatchGoals(rates.away, draw("fixture-goals", fixture.awayId));
   if (!fixture.decisive || home !== away) return { home, away };
   if (edition.tiePolicy === "extraTimeAndPenalties") {
-    const extraTime = { home: poisson(lambdaHome / 3, draw("fixture-extra-time", fixture.homeId)),
-      away: poisson(lambdaAway / 3, draw("fixture-extra-time", fixture.awayId)) };
+    const extraTime = { home: sampleMatchGoals(rates.home / 3, draw("fixture-extra-time", fixture.homeId)),
+      away: sampleMatchGoals(rates.away / 3, draw("fixture-extra-time", fixture.awayId)) };
     if (extraTime.home !== extraTime.away) return { home, away, extraTime };
     return { home, away, extraTime, penalties: draw("fixture-penalties", fixture.homeId) < .5 ? { home: 5, away: 4 } : { home: 4, away: 5 } };
   }

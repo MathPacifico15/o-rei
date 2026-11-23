@@ -4,6 +4,7 @@ import { createServer } from 'vite';
 const vite = await createServer({ root: process.cwd(), configFile: false, server: { middlewareMode: true, watch: null } });
 try {
   const { createMatchMoment, resolveMatchMoment, matchLambdas } = await vite.ssrLoadModule('/game/match-moments.ts');
+  const { matchGoalRates } = await vite.ssrLoadModule('/game/calendar-fixtures.ts');
   const fixture = { id: 'fixture:1', editionId: 'edition:1', date: '2026-05-20', homeId: 'home', awayId: 'away',
     phase: 'final', status: 'scheduled', decisive: true };
   const edition = { id: 'edition:1', seasonId: 'season:2026', tiePolicy: 'extraTimeAndPenalties' };
@@ -46,5 +47,12 @@ try {
   assert.equal(resolveMatchMoment(createMatchMoment({ ...input, mode: 'normal', minute: 90 }),
     { won: false, gameId: 'normal', attemptsUsed: 3 }, { fixture, edition, strengths: input.strengths }).result.attemptsUsed, 3);
   assert.ok(matchLambdas(80, 78).home > matchLambdas(80, 78).away);
+  const newEdition = { ...edition, scoringModel: 'knockout-v2' };
+  assert.deepEqual(matchLambdas(74, 66, newEdition.scoringModel), matchGoalRates(74, 66, newEdition.scoringModel));
+  const playable = createMatchMoment({ ...input, edition: newEdition, minute: 88, score: { home: 0, away: 0 } });
+  const action = { won: false, gameId: 'zone' };
+  const context = { fixture, edition: newEdition, strengths: input.strengths };
+  assert.deepEqual(resolveMatchMoment(playable, action, context),
+    resolveMatchMoment(JSON.parse(JSON.stringify(playable)), action, JSON.parse(JSON.stringify(context))), 'new knockout keeps its score after reload');
   console.log('Match moments: deterministic score, goal/assist/save, miss, penalties and idempotency passed.');
 } finally { await vite.close(); }

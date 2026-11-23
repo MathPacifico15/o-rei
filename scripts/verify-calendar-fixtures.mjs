@@ -13,8 +13,37 @@ try {
   assert.deepEqual(calendar.totalMatchGoals({ home: 1, away: 1, extraTime: { home: 0, away: 0 }, penalties: { home: 5, away: 4 } }), { home: 1, away: 1 }, 'shootout kicks are not match goals');
   assert.deepEqual(calendar.totalMatchGoals({ home: 1, away: 0, aggregate: { home: 1, away: 3 } }), { home: 1, away: 0 }, 'aggregate is not the score of this leg');
   const { SeasonCalendar } = await server.ssrLoadModule('/components/season-calendar.tsx');
+  const { clubs } = await server.ssrLoadModule('/game/catalog.ts');
   const displayed = renderToStaticMarkup(React.createElement(SeasonCalendar, { seasonStart: '2026-01-01', seasonEnd: '2026-12-31', currentDate: '2026-06-01', editions: [{ id: 'cup', competitionName: 'Copa', category: 'COPA', format: 'knockout', startDate: '2026-05-01', endDate: '2026-06-01', status: 'champion', phase: 'final', fixtures: [{ id: 'f', date: '2026-06-01', phase: 'final', opponentName: 'Rival', status: 'played', homeGoals: 1, awayGoals: 1, homePenalties: 5, awayPenalties: 4 }] }] }));
   assert.match(displayed, /1–1 · pênaltis 5–4/, 'calendar displays the shootout separately from match goals');
+
+  const santos = clubs.find((club) => club.id === 'santos');
+  const confianca = clubs.find((club) => club.name === 'Confiança');
+  const cupFixture = { id: 'edition:copa-br:2027-01-01:round:0:match:0', phase: 'final', date: '2027-02-02',
+    editionId: 'edition:copa-br:2027-01-01', homeId: santos.id, awayId: confianca.id, status: 'scheduled', decisive: true };
+  const cupStrengths = { [santos.id]: santos.strength, [confianca.id]: confianca.strength };
+  const sample = { id: cupFixture.editionId, competitionId: 'copa-br', seasonId: 'season:2027',
+    start: cupFixture.date, end: '2027-12-19', participants: [santos.id, confianca.id], format: 'knockout',
+    tiePolicy: 'extraTimeAndPenalties', qualification: { status: 'confirmed', source: 'test' } };
+  const countUpsets = (home, version) => {
+    let upsets = 0;
+    for (let seed = 0; seed < 5000; seed++) {
+      const fixture = home ? cupFixture : { ...cupFixture, homeId: confianca.id, awayId: santos.id };
+      const edition = { ...createCompetitionEdition({ ...sample, seed }), fixtures: [fixture], scoringModel: version };
+      const score = simulateFixtureScore(edition, fixture.id, cupStrengths);
+      const decided = calendar.resolveFixture(edition, fixture.id, score, fixture.date);
+      const loser = decided.winnerId === santos.id ? confianca.id : santos.id;
+      assert.equal(decided.eliminated[loser].fixtureId, fixture.id);
+      if (decided.winnerId === confianca.id) upsets++;
+    }
+    return upsets / 5000;
+  };
+  const oldHome = countUpsets(true, undefined);
+  const newHome = countUpsets(true, 'knockout-v2');
+  const newAway = countUpsets(false, 'knockout-v2');
+  assert.ok(newHome > .10 && newHome < oldHome - .04, 'a real underdog can still win, but less often');
+  assert.ok(newAway > newHome && newAway < .50, 'venue matters without reversing the favorite');
+  console.log(`Santos × Confiança: zebras em casa ${(oldHome * 100).toFixed(1)}% → ${(newHome * 100).toFixed(1)}%; Santos fora ${(newAway * 100).toFixed(1)}%`);
 
   assert.equal(effectiveMatchStrength(70, 100, 50), 73, 'player contribution capped at +3');
   assert.equal(effectiveMatchStrength(70, 30, 80), 67, 'player contribution capped at -3');
@@ -44,6 +73,7 @@ try {
   const withLeague = addEditionToCalendar(createCalendar(createSeason('br:2028', 'calendar', 2028)), league);
   const strengths = Object.fromEntries(ids.map((id) => [id, 68]));
   const first = league.fixtures[0];
+  assert.throws(() => calendar.resolveFixture(league, first.id, { home: 0, away: 0, penalties: { home: 5, away: 4 } }, first.date), /fora do jogo decisivo/);
   const paused = advanceCalendarToDate(withLeague, '2028-12-31', strengths, (fixture) => fixture.id === first.id);
   assert.equal(paused.pendingFixture.id, first.id);
   assert.equal(paused.calendar.editions[0].fixtures.filter((fixture) => fixture.status === 'complete').length, 0);
@@ -71,6 +101,8 @@ try {
   assert.equal(cup.fixtures.length, 3);
   assert.equal(cup.winnerId, undefined);
   const final = cup.fixtures[2];
+  assert.throws(() => calendar.resolveFixture(cup, final.id, { home: 2, away: 1, aggregate: { home: 1, away: 2 } }, final.date), /Agregado/);
+  assert.throws(() => calendar.resolveFixture(cup, final.id, { home: 0, away: 0, extraTime: { home: 0, away: 0 }, penalties: { home: 5, away: 5 } }, final.date), /sem vencedor/);
   assert.ok(!cup.eliminated[final.homeId] && !cup.eliminated[final.awayId]);
   const secondLeg = calendar.resolveFixture(cup, final.id, { home: 1, away: 0, aggregate: { home: 1, away: 2 } }, final.date);
   assert.equal(secondLeg.winnerId, final.awayId, 'aggregate decides two-leg tie despite home leg victory');
@@ -113,6 +145,10 @@ try {
     assert.equal(completed.fixtures.filter((fixture) => fixture.status === 'complete').length,
       groupGames + (entry.competitionId === 'wc' ? 31 : 15));
     assert.equal(Object.keys(completed.eliminated).length, entry.participants.length - 1);
+    for (const [teamId, loss] of Object.entries(completed.eliminated)) {
+      const fixture = completed.fixtures.find((item) => item.id === loss.fixtureId);
+      assert.ok([fixture.homeId, fixture.awayId].includes(teamId), 'group or knockout exit points to a match involving that team');
+    }
   }
 
   for (let seed = 0; seed < 1000; seed++) {

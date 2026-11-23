@@ -11,6 +11,8 @@ export interface SeasonCalendarFixture {
   status: "scheduled" | "played" | "postponed" | "cancelled";
   homeGoals?: number;
   awayGoals?: number;
+  homeAggregate?: number;
+  awayAggregate?: number;
   homePenalties?: number;
   awayPenalties?: number;
   isHome?: boolean;
@@ -95,6 +97,11 @@ function editionDetail(edition: SeasonCalendarEdition): string {
   return `${edition.phase}${phases}`;
 }
 
+export function calendarPhaseLabel(phase: string) {
+  return ({ final: "Final", semifinal: "Semifinal", "round-of-8": "Quartas de final",
+    "round-of-16": "Oitavas de final", "round-of-32": "Fase de 32", "round-of-64": "Fase de 64" } as Record<string, string>)[phase] ?? phase;
+}
+
 function fixtureLabel(fixture: SeasonCalendarFixture): string {
   if (fixture.status === "postponed") return "Adiado";
   if (fixture.status === "cancelled") return "Cancelado";
@@ -102,7 +109,9 @@ function fixtureLabel(fixture: SeasonCalendarFixture): string {
   if (typeof fixture.homeGoals === "number" && typeof fixture.awayGoals === "number") {
     const shootout = typeof fixture.homePenalties === 'number' && typeof fixture.awayPenalties === 'number'
       ? ` · pênaltis ${fixture.homePenalties}–${fixture.awayPenalties}` : '';
-    return `${fixture.homeGoals}–${fixture.awayGoals}${shootout}`;
+    const aggregate = typeof fixture.homeAggregate === 'number' && typeof fixture.awayAggregate === 'number'
+      ? ` · agregado ${fixture.homeAggregate}–${fixture.awayAggregate}` : '';
+    return `${fixture.homeGoals}–${fixture.awayGoals}${aggregate}${shootout}`;
   }
   return "Jogado";
 }
@@ -171,7 +180,7 @@ export function SeasonCalendar({ seasonStart, seasonEnd, currentDate, editions, 
             <summary>Ver jogos de {edition.competitionName}</summary>
             <ol>{edition.fixtures.map((fixture) => <li key={fixture.id}>
               <time dateTime={fixture.date}>{formatDate(fixture.date) ?? fixture.date}</time>
-              <span>{fixture.phase} · {fixture.isHome === undefined ? "" : fixture.isHome ? "Casa · " : "Fora · "}{fixture.opponentName}</span>
+              <span>{calendarPhaseLabel(fixture.phase)} · {fixture.isHome === undefined ? "" : fixture.isHome ? "Casa · " : "Fora · "}{fixture.opponentName}</span>
               <strong>{fixtureLabel(fixture)}</strong>
             </li>)}</ol>
           </details>}

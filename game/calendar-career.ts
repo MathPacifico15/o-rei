@@ -672,9 +672,10 @@ export function calendarCampaigns(dated: DatedSeasonState, clubId: string): Camp
         const own = fixture.homeId === stint.clubId ? goals?.home : goals?.away;
         const opposing = fixture.homeId === stint.clubId ? goals?.away : goals?.home;
         const advanced = fixture.status === 'complete' && edition.eliminated[stint.clubId]?.fixtureId !== fixture.id;
-        return { phase: fixture.phase, opponentId, opponentName: clubs.find((club) => club.id === opponentId)?.name ?? opponentId,
+        return { id: fixture.id, phase: fixture.phase, opponentId, opponentName: clubs.find((club) => club.id === opponentId)?.name ?? opponentId,
           result: fixture.status === 'scheduled' ? 'pending' as const : advanced ? 'won' as const : 'lost' as const,
-          playerGoals: own, opponentGoals: opposing, playable: fixture.phase === 'final' };
+          playerGoals: own, opponentGoals: opposing, playable: fixture.phase === 'final',
+          ...(fixture.score?.penalties ? { penaltyShootout: advanced ? 'won' as const : 'lost' as const } : {}) };
       });
     const titleFixture = edition.fixtures.find((fixture) => fixture.phase === 'final' && fixture.status === 'complete');
     const titleDuringStint = edition.winnerId === stint.clubId && titleFixture
@@ -713,7 +714,8 @@ function worldCampaignFromEdition(edition: CompetitionEdition, teamId: string, j
         : knockout ? edition.eliminated[teamId]?.fixtureId === fixture.id ? 'lost' as const : 'won' as const
           : own! > opposing! ? 'won' as const : own! < opposing! ? 'lost' as const : 'drawn' as const;
       return { id: fixture.id, phase: fixture.phase, opponentId, opponentName, playerGoals: own,
-        opponentGoals: opposing, result, playable: true };
+        opponentGoals: opposing, result, playable: true,
+        ...(fixture.score?.penalties ? { penaltyShootout: result === 'won' ? 'won' as const : 'lost' as const } : {}) };
     });
   const titleFixture = edition.fixtures.find((fixture) => fixture.phase === 'final' && fixture.status === 'complete');
   const champion = edition.winnerId === teamId && !!titleFixture

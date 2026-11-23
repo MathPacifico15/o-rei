@@ -1,5 +1,5 @@
 import { domainSeed } from './vnext';
-import type { CompetitionEdition, Fixture, FixtureScore } from './calendar-fixtures';
+import { matchGoalRates, sampleMatchGoals, type CompetitionEdition, type Fixture, type FixtureScore } from './calendar-fixtures';
 
 export type MomentObjective = 'scoreToEqualize' | 'scoreToWin' | 'score' | 'assist' | 'createChance' | 'protectLead';
 export interface MatchMoment {
@@ -61,7 +61,9 @@ export interface MomentInput {
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 const roll = (seed: number, seasonId: string, domain: string, fixtureId: string, index: number) =>
   domainSeed(seed, seasonId, domain, fixtureId, index) / 0x1_0000_0000;
-function poisson(lambda: number, seed: number, seasonId: string, domain: string, fixtureId: string): number {
+function momentGoals(lambda: number, seed: number, seasonId: string, domain: string, fixtureId: string,
+  scoringModel: CompetitionEdition['scoringModel']): number {
+  if (scoringModel === 'knockout-v2') return sampleMatchGoals(lambda, roll(seed, seasonId, domain, fixtureId, 0));
   let product = 1;
   const limit = Math.exp(-lambda);
   for (let index = 0; index < 20; index++) {
@@ -70,7 +72,8 @@ function poisson(lambda: number, seed: number, seasonId: string, domain: string,
   }
   return 19;
 }
-export function matchLambdas(homeStrength: number, awayStrength: number) {
+export function matchLambdas(homeStrength: number, awayStrength: number, scoringModel?: CompetitionEdition['scoringModel']) {
+  if (scoringModel) return matchGoalRates(homeStrength, awayStrength, scoringModel);
   const diff = clamp(homeStrength + 3 - (awayStrength - 3), -100, 100);
   return { home: clamp(1.25 + diff * .025, .35, 3.20), away: clamp(1.25 - diff * .025, .35, 3.20) };
 }
@@ -88,10 +91,11 @@ export function createMatchMoment(input: MomentInput): MatchMoment {
   if (!input.playerId || !Number.isInteger(input.careerSeed)) throw new Error('Identidade do momento inválida');
   const minute = input.minute ?? 65 + Math.floor(roll(input.careerSeed, edition.seasonId, 'moment-minute', fixture.id, 0) * 24);
   if (!Number.isInteger(minute) || minute < 1 || minute > 90) throw new Error('Minuto inválido');
-  const lambdas = matchLambdas(input.strengths[fixture.homeId] ?? 50, input.strengths[fixture.awayId] ?? 50);
+  const model = edition.scoringModel;
+  const lambdas = matchLambdas(input.strengths[fixture.homeId] ?? 50, input.strengths[fixture.awayId] ?? 50, model);
   const score = input.score ?? {
-    home: poisson(lambdas.home * minute / 90, input.careerSeed, edition.seasonId, 'moment-before-home', fixture.id),
-    away: poisson(lambdas.away * minute / 90, input.careerSeed, edition.seasonId, 'moment-before-away', fixture.id),
+    home: momentGoals(lambdas.home * minute / 90, input.careerSeed, edition.seasonId, 'moment-before-home', fixture.id, model),
+    away: momentGoals(lambdas.away * minute / 90, input.careerSeed, edition.seasonId, 'moment-before-away', fixture.id, model),
   };
   if (![score.home, score.away].every((n) => Number.isInteger(n) && n >= 0)) throw new Error('Placar anterior inválido');
   const objective = input.objective ?? chooseMomentObjective(input.position, score, fixture.homeId === input.playerClubId);
@@ -121,19 +125,20 @@ export function resolveMatchMoment(moment: MatchMoment, action: { won: boolean; 
   const assisted = scored && ['assist', 'createChance'].includes(moment.objective);
   const goal = scored && !assisted;
   const scoreDelta = { home: scored && homePlayer ? 1 : 0, away: scored && !homePlayer ? 1 : 0 };
-  const lambdas = matchLambdas(strengths[fixture.homeId] ?? 50, strengths[fixture.awayId] ?? 50);
+  const model = edition.scoringModel;
+  const lambdas = matchLambdas(strengths[fixture.homeId] ?? 50, strengths[fixture.awayId] ?? 50, model);
   const remaining = (90 - moment.minute) / 90;
   const score: FixtureScore = {
-    home: moment.score.home + scoreDelta.home + poisson(lambdas.home * remaining, moment.seed, moment.seasonId, 'moment-after-home', fixture.id),
-    away: moment.score.away + scoreDelta.away + poisson(lambdas.away * remaining, moment.seed, moment.seasonId, 'moment-after-away', fixture.id),
+    home: moment.score.home + scoreDelta.home + momentGoals(lambdas.home * remaining, moment.seed, moment.seasonId, 'moment-after-home', fixture.id, model),
+    away: moment.score.away + scoreDelta.away + momentGoals(lambdas.away * remaining, moment.seed, moment.seasonId, 'moment-after-away', fixture.id, model),
   };
   if (moment.aggregate) score.aggregate = {
     home: moment.aggregate.home + score.home, away: moment.aggregate.away + score.away,
   };
   if (fixture.decisive && (score.aggregate?.home ?? score.home) === (score.aggregate?.away ?? score.away)) {
     if (edition.tiePolicy === 'extraTimeAndPenalties') {
-      score.extraTime = { home: poisson(lambdas.home / 3, moment.seed, moment.seasonId, 'moment-extra-home', fixture.id),
-        away: poisson(lambdas.away / 3, moment.seed, moment.seasonId, 'moment-extra-away', fixture.id) };
+      score.extraTime = { home: momentGoals(lambdas.home / 3, moment.seed, moment.seasonId, 'moment-extra-home', fixture.id, model),
+        away: momentGoals(lambdas.away / 3, moment.seed, moment.seasonId, 'moment-extra-away', fixture.id, model) };
     }
     if (!score.extraTime || score.extraTime.home === score.extraTime.away) {
       const homeWins = roll(moment.seed, moment.seasonId, 'moment-penalties', fixture.id, 0) < .5;
