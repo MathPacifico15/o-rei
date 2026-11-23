@@ -360,6 +360,8 @@ export interface CareerState {
     youth?: import('./onboarding').YouthRecord;
     debut?: import('./special3d').MatchMomentResult;
     debutMomentId?: string;
+    /** Frozen at promotion. Older ongoing debuts keep their original base attributes. */
+    debutAttributesSnapshot?: Attributes;
     debutRating?: number;
     sportsMomentsUsed?: number;
   };

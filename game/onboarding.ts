@@ -243,3 +243,5 @@ export function parseYouthRecord(value: unknown): YouthRecord {
   }
   return record;
 }
+
+export const debutMomentDate = (season: number) => `${season}-03-01`;

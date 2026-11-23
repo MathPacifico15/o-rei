@@ -11,12 +11,56 @@ try{
  const initial=fixture(),raw=JSON.stringify(initial);check(persistence.decodeSave(raw).career.saveVersion===8,'migration v7');
  check(persistence.decodeSave(JSON.stringify({...initial,saveVersion:6})).career.saveVersion===8,'migration v6');
  const onboarding=await server.ssrLoadModule('/game/onboarding.ts'),avatar=await server.ssrLoadModule('/game/avatar.ts');
- let trial=onboarding.startTrial(onboarding.newTrialState(initial.seed,initial.player.position));
- for(const task of ['pass','shot','control']){const challenge=onboarding.trialChallenge(trial);const action=task==='pass'?{actionId:challenge.id,task,lane:challenge.lane,timing:challenge.target}:task==='shot'?{actionId:challenge.id,task,sector:challenge.lane,power:challenge.power,timing:challenge.target}:{actionId:challenge.id,task,timing:challenge.target};trial=onboarding.submitTrialAction(trial,action);}
- trial=onboarding.confirmTrial(trial);
- const youth=onboarding.buildYouthRecord({careerSeed:initial.seed,playerId:initial.player.id,clubId:initial.player.clubId,position:initial.player.position,qualities:onboarding.bestCompletedTrial(trial).qualities,clubPotential:70,youthTrophies:[{id:'base-liga',title:'Liga Sub-20',eligible:true}]});
+ function promotedTrial(position){
+   let trial=onboarding.startTrial(onboarding.newTrialState(initial.seed,position));
+   for (const task of ['pass','shot','control']) {
+     const challenge=onboarding.trialChallenge(trial);
+     const input={actionId:challenge.id,task,timing:challenge.target};
+     if (task==='pass') input.lane=challenge.lane;
+     if (task==='shot') Object.assign(input,{sector:challenge.lane,power:challenge.power});
+     trial=onboarding.submitTrialAction(trial,input);
+   }
+   return onboarding.confirmTrial(trial);
+ }
+ function youthRecord(position,trial){
+   return onboarding.buildYouthRecord({careerSeed:initial.seed,playerId:initial.player.id,clubId:initial.player.clubId,position,qualities:onboarding.bestCompletedTrial(trial).qualities,clubPotential:70,youthTrophies:[{id:"base-liga",title:"Liga Sub-20",eligible:true}]});
+ }
+ const trial=promotedTrial('ATA'),youth=youthRecord('ATA',trial);
  const v2={...initial,saveVersion:8,initialClubId:initial.player.clubId,player:{...initial.player,age:youth.promotionAge,avatar:avatar.defaultAvatarIdentity()},onboarding:{version:1,stage:'debut',trial,profile:'equilibrado',youth,debutMomentId:'debut:test:2026',sportsMomentsUsed:0}};
  check(persistence.decodeSave(JSON.stringify({version:8,career:v2})).career.onboarding.youth.id===youth.id,'new onboarding save resumes debut');
+ const mental=await server.ssrLoadModule('/game/career-mental.ts');
+ const portable=await server.ssrLoadModule('/game/special3d-backup.ts');
+ const scene=await server.ssrLoadModule('/game/special3d.ts');
+ const debutDate=onboarding.debutMomentDate(v2.season);
+ check(portable.pendingSpecialContext(v2).finishing===v2.player.attributes.finalizacao,'legacy debut retains original attribute');
+ for (const position of ['ATA','MEI','GOL']) {
+   const positionTrial=promotedTrial(position),positionYouth=youthRecord(position,positionTrial);
+   const player={...v2.player,position,age:positionYouth.promotionAge,happiness:84};
+   const prospect={...v2,player,onboarding:{...v2.onboarding,trial:positionTrial,youth:positionYouth}};
+   const snapshot=mental.technicalMomentAttributes(prospect,debutDate);
+   const key=position==='GOL'?'reflexo':'finalizacao';
+   assert.equal(snapshot[key],v2.player.attributes[key]+2);
+   assert.equal(snapshot.fisico,v2.player.attributes.fisico);
+   const resumed={...prospect,player:{...player,happiness:20},onboarding:{...prospect.onboarding,debutAttributesSnapshot:snapshot}};
+   const saved=JSON.stringify({version:8,career:resumed});
+   const decoded=persistence.decodeSave(saved).career;
+   assert.deepEqual(decoded.onboarding.debutAttributesSnapshot,snapshot);
+   const context=portable.pendingSpecialContext(decoded);
+   const checkpoint=scene.startScene(scene.newCheckpoint(context));
+   assert.equal(context.date,debutDate);
+   assert.equal(context.finishing,snapshot[key]);
+   const storage=new Map([[persistence.SAVE_KEY,saved],[`o-rei:special3d:${context.momentId}`,JSON.stringify(checkpoint)]]);
+   const backup=portable.exportCareerBackup({getItem:key=>storage.get(key)??null});
+   const imported=new Map();
+   const target={getItem:key=>imported.get(key)??null,setItem:(key,value)=>imported.set(key,value),removeItem:key=>imported.delete(key)};
+   portable.importCareerBackup(target,backup);
+   const restored=portable.decodePortableCareer(portable.exportCareerBackup(target));
+   assert.deepEqual(restored.career.onboarding.debutAttributesSnapshot,snapshot);
+   assert.deepEqual(restored.special3dCheckpoint,checkpoint);
+   checks+=7;
+ }
+ const malformed={...v2,onboarding:{...v2.onboarding,debutAttributesSnapshot:{...v2.player.attributes,finalizacao:100}}};
+ assert.throws(()=>persistence.decodeSave(JSON.stringify({version:8,career:malformed})));checks++;
  const debut={version:1,momentId:'debut:test:2026',fixtureId:'debut-fixture:test:2026',attemptsUsed:1,actionResults:['received','goal'],scoreDelta:{home:1,away:0},scorerId:'test',outcome:'goal',completedAt:'2026-03-01T23:59:00.000Z'};
  const completed={...v2,onboarding:{...v2.onboarding,stage:'complete',debut,debutRating:7.1,sportsMomentsUsed:1}};
  check(persistence.decodeSave(JSON.stringify({version:8,career:completed})).career.onboarding.debut.momentId===debut.momentId,'completed debut remains unique after reload');

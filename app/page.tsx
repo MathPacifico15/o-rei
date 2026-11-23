@@ -14,7 +14,7 @@ import { FamilyArrival } from "@/components/family-arrival";
 import { LifePanel } from "@/components/life-panel";
 import { MentalPublicPanel } from "@/components/mental-public-panel";
 import { careerMentalDate, careerMentalState, hasCareerPsychologist, recordCareerMentalEvent, recordMentalCareerChoice,
-  recordMentalSocialChanges, respondToCareerIncident } from "@/game/career-mental";
+  recordMentalSocialChanges, respondToCareerIncident, technicalMomentAttributes } from "@/game/career-mental";
 import { technicalAttributesByPosition } from "@/game/mental-public";
 import { arriveChild, dueFamilyPlans } from "@/game/family-life";
 
@@ -32,7 +32,7 @@ import "./social-controls.css";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { careerSceneTemplate, sceneSeed, type FrozenMoment, type SceneTemplate } from "@/game/special3d";
 import { avatarUniformKit, defaultAvatarIdentity, parseAvatarIdentity, toSceneAvatar, validateAthleteName, type AvatarIdentity } from "@/game/avatar";
-import { bestCompletedTrial, buildYouthRecord, confirmTrial, newTrialState, trialProfiles, youthAttributes, type TrialProfile, type TrialState } from "@/game/onboarding";
+import { bestCompletedTrial, buildYouthRecord, confirmTrial, debutMomentDate, newTrialState, trialProfiles, youthAttributes, type TrialProfile, type TrialState } from "@/game/onboarding";
 import { clubDivisionFor, initialCareerClubs, youthTrophyCandidates } from "@/game/catalog";
 import { AvatarPreview } from "@/components/avatar-preview";
 import { AvatarCustomizer } from "@/components/avatar-customizer";
@@ -50,7 +50,7 @@ const Special3DScene = lazy(() => import("@/components/special3d-scene"));
 import { applyCard, applyCareerCard, applyFinalConsequence, applySeasonEvolution, baseAttributes, chooseUpgradeCards, clubCompetesIn, clubs, competitions, computeOvr, countries, createMarketWindow, prepareMarketWindow, difficultyForFinal, generationalAttributes, legacy, miniGameForFinal, miniGameForSeed, minigames, mulberry32, positionAttributeKeys, resolveWorldMatch, shouldRetire, simulateSeason, supabaseCareer, worldMatchDifficulty, type CareerEvent, type CareerState, type Club, type EvolutionFocus, type MiniGameDefinition, type MiniGameId, type Player, type Position, type SeasonEvolution, type SeasonResult, type UpgradeCard } from "@/game";
 
 import { readSave, writeSave, writeSaveIfUnchanged, SaveConflictError, decodeSave, BACKUP_KEY, SAVE_KEY, type SaveEnvelope } from "@/game/persistence";
-import { decodePortableCareer, exportCareerBackup, importCareerBackup, PORTABLE_BACKUP_KEY, type PortableCareerSave } from "@/game/special3d-backup";
+import { decodePortableCareer, exportCareerBackup, importCareerBackup, pendingSpecialContext, PORTABLE_BACKUP_KEY, type PortableCareerSave } from "@/game/special3d-backup";
 
 type Screen = "home" | "create" | "career" | "evolution" | "event" | "shop" | "celebration" | "legacy" | "account" | "sync";
 type CloudSession = { userId: string; token: string; email?: string };
@@ -312,7 +312,8 @@ export default function Home() {
     const baseline = career.mode === 'generational' ? generationalAttributes(career.player.position, career.seed) : baseAttributes();
     const player = { ...career.player, age: youth.promotionAge, fame: youth.initialFame, attributes: youthAttributes(career.player.position, career.onboarding.profile, youth.technicalBonus, career.mode, baseline) };
     const debutMomentId = `debut:${career.player.id}:${career.season}`;
-    setCareer({ ...career, player, highestOvr: computeOvr(player), onboarding: { ...career.onboarding, trial, youth, stage: 'debut', debutMomentId, sportsMomentsUsed: 0 } });
+    const debutAttributesSnapshot = technicalMomentAttributes({ ...career, player }, debutMomentDate(career.season));
+    setCareer({ ...career, player, highestOvr: computeOvr(player), onboarding: { ...career.onboarding, trial, youth, stage: 'debut', debutMomentId, debutAttributesSnapshot, sportsMomentsUsed: 0 } });
   }
   function finishDebut(outcome?: import('@/game/special3d').MatchMomentResult) {
     setSpecialDebutOpen(false);
@@ -804,9 +805,8 @@ export default function Home() {
   if (career.onboarding?.stage === 'debut' && career.onboarding.youth) {
     const player = career.player;
     const youth = career.onboarding.youth;
-    const momentId = career.onboarding.debutMomentId ?? `debut:${player.id}:${career.season}`;
-    const debutContext: FrozenMoment = { version: 1, momentId, fixtureId: `debut-fixture:${player.id}:${career.season}`, date: `${career.season}-03-01`, seed: sceneSeed(career.seed,`season:${career.season}`,momentId), minute: 68, homeGoals: 0, awayGoals: 0, finishing: player.position==='GOL'?player.attributes.reflexo:player.attributes.finalizacao, speed: player.attributes.velocidade, power: player.attributes.forca, playerId: player.id, role: player.position==='GOL'?'keeper':'outfield', maxAttempts: 2, assistedRetry: true, avatar: toSceneAvatar(player.avatar,avatarUniformKit(player.avatar),player.shirtNumber,player.name,player.age) };
-    return <main className="app-shell form-shell onboarding-debut"><nav className="topbar"><Brand compact/><span className="step">BASE → ESTREIA</span></nav><section className="form-wrap"><div className="eyebrow">PROMOVIDO AO PROFISSIONAL · {club.name.toUpperCase()}</div><h1>{player.name}, chegou a sua vez.</h1><p>{youth.narrativeTier}. A peneira fechou em {youth.score}/100 e você estreia aos {youth.promotionAge} anos. Todos os atletas chegam ao profissional.</p><div className="debut-summary"><AvatarPreview identity={player.avatar} age={player.age} view="front" name={player.name} number={player.shirtNumber}/><div><strong>{youth.youthSeasons} temporadas na base</strong><span>{youth.youthGoals} gols juvenis · {youth.trophies.length} {youth.trophies.length===1?'taça':'taças'} juvenis</span><small>{youth.trophies.length?youth.trophies.map(item=>item.title).join(' · '):'Nenhuma taça na base. Sua carreira profissional começa agora.'}</small><p>Na estreia, faça a jogada em campo 3D. Uma falha não encerra a carreira. A primeira carta da temporada virá depois.</p></div></div>{player.age>=18&&<details className="career-avatar-editor"><summary>AJUSTAR APARÊNCIA ADULTA ANTES DA ESTREIA</summary><AvatarCustomizer identity={player.avatar??defaultAvatarIdentity()} age={player.age} name={player.name} number={player.shirtNumber} onChange={avatar=>setCareer({...career,player:{...player,avatar:parseAvatarIdentity(avatar,player.age)}})}/></details>}<button className="button button-primary button-full" onClick={()=>setSpecialDebutOpen(true)}>JOGAR ESTREIA 3D →</button></section>{specialDebutOpen&&<Suspense fallback={<div className="career-overlay" role="status">Carregando estádio 3D…</div>}><Special3DScene context={debutContext} onClose={finishDebut}/></Suspense>}</main>;
+    const debutContext = pendingSpecialContext(career);
+    return <main className="app-shell form-shell onboarding-debut"><nav className="topbar"><Brand compact/><span className="step">BASE → ESTREIA</span></nav><section className="form-wrap"><div className="eyebrow">PROMOVIDO AO PROFISSIONAL · {club.name.toUpperCase()}</div><h1>{player.name}, chegou a sua vez.</h1><p>{youth.narrativeTier}. A peneira fechou em {youth.score}/100 e você estreia aos {youth.promotionAge} anos. Todos os atletas chegam ao profissional.</p><div className="debut-summary"><AvatarPreview identity={player.avatar} age={player.age} view="front" name={player.name} number={player.shirtNumber}/><div><strong>{youth.youthSeasons} temporadas na base</strong><span>{youth.youthGoals} gols juvenis · {youth.trophies.length} {youth.trophies.length===1?'taça':'taças'} juvenis</span><small>{youth.trophies.length?youth.trophies.map(item=>item.title).join(' · '):'Nenhuma taça na base. Sua carreira profissional começa agora.'}</small><p>Na estreia, faça a jogada em campo 3D. Uma falha não encerra a carreira. A primeira carta da temporada virá depois.</p></div></div>{player.age>=18&&<details className="career-avatar-editor"><summary>AJUSTAR APARÊNCIA ADULTA ANTES DA ESTREIA</summary><AvatarCustomizer identity={player.avatar??defaultAvatarIdentity()} age={player.age} name={player.name} number={player.shirtNumber} onChange={avatar=>setCareer({...career,player:{...player,avatar:parseAvatarIdentity(avatar,player.age)}})}/></details>}<button className="button button-primary button-full" onClick={()=>setSpecialDebutOpen(true)}>JOGAR ESTREIA 3D →</button></section>{specialDebutOpen&&debutContext&&<Suspense fallback={<div className="career-overlay" role="status">Carregando estádio 3D…</div>}><Special3DScene context={debutContext} onClose={finishDebut}/></Suspense>}</main>;
   }
 
   if (screen === "celebration" && celebration) return <Celebration celebration={celebration} onClose={() => { setCelebration(null); advanceFinalQueue(); }} />;
