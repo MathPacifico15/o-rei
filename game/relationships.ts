@@ -35,13 +35,48 @@ function addMonths(date: string, months: number): string {
   return `${first.getUTCFullYear()}-${String(first.getUTCMonth()+1).padStart(2,'0')}-${String(Math.min(d,last)).padStart(2,'0')}`;
 }
 export function createRelationshipState(): RelationshipState { return { version: 1, items: [], processedActionIds: [] }; }
+export function recordSocialExchange(state: RelationshipState, npcId: string, success: boolean): RelationshipState {
+  return { ...state, items: state.items.map((item) => item.npcId === npcId && item.stage !== 'ex'
+    ? { ...item, affinity: clamp(item.affinity + (success ? 7 : 2)), trust: clamp(item.trust + (success ? 3 : 1)) } : item) };
+}
+
+export const relationshipActionLabels: Record<RelationshipAction, string> = {
+  encontro: 'Registrar encontro', ficar: 'Começar a ficar', namorar: 'Começar a namorar', noivar: 'Pedir em noivado',
+  casar: 'Casar · cerimônia simples US$ 5.000', pausar: 'Pausar vínculo', retomar: 'Retomar vínculo', terminar: 'Encerrar vínculo',
+  'acordo-exclusivo': 'Combinar exclusividade', 'acordo-aberto': 'Abrir o acordo',
+};
+
+export function relationshipProgressHint(state: RelationshipState, person: SocialPerson, date: string, playerBorn: string) {
+  const item = state.items.find((entry) => entry.npcId === person.id && entry.stage !== 'ex');
+  if (item && item.stageSince > date) return 'Este vínculo foi atualizado após a data da cena. O vínculo atual será mantido.';
+  if (ageOnDate(playerBorn, date) < 18 || ageOnDate(person.born, date) < 18) return 'Encontros de amizade estão disponíveis. Romance requer que os dois tenham pelo menos 18 anos.';
+  if (item?.stage === 'pausa') return 'Retome o vínculo para voltar a registrar encontros.';
+  if (item?.stage === 'ficantes' && !relationshipActions(state, person, date, playerBorn).includes('namorar'))
+    return `Para namorar: dois meses com encontros (${item.encounterMonths.length}/2), afinidade 60 e confiança 50.`;
+  if (item?.stage === 'namoro' && !relationshipActions(state, person, date, playerBorn).includes('noivar'))
+    return 'Para noivar: 12 meses de namoro, afinidade 75 e confiança 65.';
+  if (item?.stage === 'noivado' && !relationshipActions(state, person, date, playerBorn).includes('casar'))
+    return 'Para casar: três meses de noivado, afinidade 70 e US$ 5.000 para a cerimônia.';
+  if (item?.encounterMonths.includes(date.slice(0,7))) return 'O encontro deste mês já foi registrado.';
+  return null;
+}
+
+export function relationshipActionBlock(state: RelationshipState, action: RelationshipAction, personId: string, wallet: number, cost: number) {
+  if (action !== 'casar') return null;
+  if (state.items.some((item) => item.npcId !== personId && item.stage === 'casamento' && item.exclusive)) return 'Há um acordo de casamento exclusivo vigente.';
+  if (cost > wallet) return 'Saldo insuficiente para a cerimônia.';
+  return null;
+}
 export function relationshipActions(state: RelationshipState, person: SocialPerson, date: string, playerBorn: string): RelationshipAction[] {
   const item = state.items.find((entry)=>entry.npcId===person.id && entry.stage!=='ex');
-  if (!item) return ageOnDate(playerBorn,date)>=18 && ageOnDate(person.born,date)>=18 ? ['encontro','ficar'] : ['encontro'];
+  const adult = ageOnDate(playerBorn,date)>=18 && ageOnDate(person.born,date)>=18;
+  if (!item) return adult ? ['encontro','ficar'] : ['encontro'];
+  if (item.stageSince > date) return [];
   if (item.stage==='pausa') return ['retomar','terminar'];
   const actions: RelationshipAction[] = [...(item.encounterMonths.includes(date.slice(0,7)) ? [] : ['encontro' as const]),
-    'pausar','terminar',item.exclusive?'acordo-aberto':'acordo-exclusivo'];
-  if (ageOnDate(playerBorn,date)<18 || ageOnDate(person.born,date)<18) return actions;
+    'pausar','terminar'];
+  if (!adult) return actions;
+  actions.push(item.exclusive?'acordo-aberto':'acordo-exclusivo');
   if (item.stage==='conhecidos') actions.push('ficar');
   if (item.stage==='ficantes' && item.affinity>=60 && item.trust>=50 && item.encounterMonths.length>=2) actions.push('namorar');
   if (item.stage==='namoro' && monthsBetween(item.stageSince,date)>=12 && item.affinity>=75 && item.trust>=65) actions.push('noivar');
@@ -53,11 +88,13 @@ export function applyRelationshipAction(state: RelationshipState, action: Relati
   if (!actionId || state.processedActionIds.includes(actionId)) throw new Error('Ação já registrada');
   if (state.items.some((entry)=>entry.npcId===person.id && entry.stage!=='ex' && entry.stageSince>date)) throw new Error('Ação anterior ao vínculo atual');
   if (!relationshipActions(state,person,date,context.playerBorn).includes(action)) throw new Error('Transição indisponível');
-  if (action==='casar' && state.items.some((item)=>item.npcId!==person.id && item.stage==='casamento' && item.exclusive)) throw new Error('Acordo de casamento exclusivo vigente');
   const cost = action==='casar' ? Math.max(0,Math.round(context.ceremonyCost??0)) : 0;
-  if (cost>(context.wallet??0)) throw new Error('Saldo insuficiente para a cerimônia');
+  const block = relationshipActionBlock(state, action, person.id, context.wallet ?? 0, cost);
+  if (block) throw new Error(block);
   const existing = state.items.find((item)=>item.npcId===person.id && item.stage!=='ex');
-  const base: Relationship = existing ?? { id:`relationship:${person.id}:${date}`,npcId:person.id,stage:'conhecidos',since:date,stageSince:date,
+  const baseId = `relationship:${person.id}:${date}`;
+  const archivedOnDate = state.items.filter((item) => item.id === baseId || item.id.startsWith(`${baseId}:`)).length;
+  const base: Relationship = existing ?? { id: archivedOnDate ? `${baseId}:${archivedOnDate + 1}` : baseId,npcId:person.id,stage:'conhecidos',since:date,stageSince:date,
     exclusive:false,affinity:person.affinity,trust:person.trust,encounterMonths:[],history:[],incidents:[] };
   let stage = base.stage, previousStage = base.previousStage, exclusive=base.exclusive;
   if (action==='ficar') stage='ficantes';
@@ -76,6 +113,19 @@ export function applyRelationshipAction(state: RelationshipState, action: Relati
     history:[...base.history,{id:actionId,date,action,note:action==='casar'?`Cerimônia escolhida; custo US$ ${cost}`:action}] };
   return { cost,state:{version:1,items:existing?state.items.map((entry)=>entry===existing?item:entry):[...state.items,item],
     processedActionIds:[...state.processedActionIds,actionId]} };
+}
+
+export function applySocialRelationshipAction(state: RelationshipState, action: RelationshipAction,
+  context: RelationshipContext & { seed: number; seasonId: string }) {
+  const result = applyRelationshipAction(state, action, context);
+  if (action !== 'ficar' && action !== 'namorar') return result;
+  let next = result.state;
+  for (const partner of state.items.filter((item) => item.npcId !== context.person.id && item.exclusive && item.stage !== 'ex')) {
+    next = registerAgreementIncident(next, { id: `agreement:${context.actionId}:${partner.npcId}`, partnerId: partner.npcId,
+      otherNpcId: context.person.id, date: context.date, seed: context.seed, seasonId: context.seasonId,
+      exposure: context.person.exposure, publicIncidents: partner.incidents.filter((incident) => incident.discovered).length });
+  }
+  return { ...result, state: next };
 }
 export function registerAgreementIncident(state: RelationshipState, input:{id:string;partnerId:string;otherNpcId:string;date:string;seed:number;exposure:number;publicIncidents:number;seasonId:string}):RelationshipState {
   const partner=state.items.find((item)=>item.npcId===input.partnerId && item.stage!=='ex');

@@ -23,6 +23,7 @@ import "./interaction-motion.css";
 import "./home-navigation.css";
 import "./micro-details.css";
 import "./performance-accessibility.css";
+import "./social-controls.css";
 
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { careerSceneTemplate, sceneSeed, type FrozenMoment, type SceneTemplate } from "@/game/special3d";
@@ -225,14 +226,19 @@ export default function Home() {
       if (loaded.warning) setToast(loaded.warning);
       if (loaded.save) {
         setCareer(loaded.save.career);
-        const flow = loaded.save.flow;
+        const { flow, career: savedCareer } = loaded.save;
+        const dated = savedCareer.datedSeason;
+        const pendingEvent = dated?.eventPlan.find((item) => item.id === dated.pendingEventId && !item.shown)?.event;
+        const flowEvent = flow?.event;
+        const staleEvent = flowEvent && dated?.eventPlan.some((item) => item.id === flowEvent.id && item.shown);
+        setEvent(pendingEvent ?? (staleEvent ? null : flowEvent ?? null));
         if (flow) {
-          setLastResult(flow.lastResult); setEvent(flow.event); setEventQueue(flow.eventQueue);
+          setLastResult(flow.lastResult); setEventQueue(flow.eventQueue);
           setSeasonSummary(flow.seasonSummary); setSeasonConsequences(flow.seasonConsequences);
           setUpgradeReady(flow.upgradeReady); setActiveGame(flow.activeGame); setGameAttempt(flow.gameAttempt);
           setFinalQueue(flow.finalQueue); setCelebration(flow.celebration);
           setResumeScreen(flow.screen === "legacy" ? "legacy" : flow.screen === "celebration" ? "celebration" : "career");
-        } else { setLastResult(loaded.save.career.history.at(-1) ?? null); setUpgradeReady(true); setSeasonSummary(true); }
+        } else if (!dated) { setLastResult(savedCareer.history.at(-1) ?? null); setUpgradeReady(true); setSeasonSummary(true); }
       }
       setHydrated(true);
     });
@@ -770,7 +776,7 @@ export default function Home() {
     <FamilyArrival key={plan.id} plan={plan} onArrive={(name) => { const socialLife = career.socialLife!;
       const family = arriveChild(socialLife.family!, { actionId: `arrival:${plan.id}`, planId: plan.id, date: plan.dueAt, name });
       setCareer({ ...career, socialLife: { ...socialLife, family } }); }} />)}
-  {screen === 'career' && <LifePanel career={career} onChange={(socialLife, expense = 0) => {
+  {screen === 'career' && <LifePanel career={career} busy={calendarRunning || Boolean(event)} onChange={(socialLife, expense = 0) => {
     const dated = career.datedSeason;
     const balance = career.balance - expense;
     const id = `ceremony:${socialLife.relationships?.processedActionIds.at(-1) ?? 'unknown'}`;

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import type { CareerEvent, CareerState } from '@/game/types';
 import { ensureSocialLife, socialClue, socialScenePlan, type SocialPerson } from '@/game/social-life';
-import { ageOnDate, createRelationshipState, relationshipActions, type RelationshipAction } from '@/game/relationships';
+import { ageOnDate, applyRelationshipAction, createRelationshipState, recordSocialExchange, relationshipActionBlock,
+  relationshipActionLabels, relationshipActions, relationshipProgressHint, type RelationshipAction } from '@/game/relationships';
 import type { FamilyPlan } from '@/game/family-life';
 
 export function SocialScene({ career, event, onChoose }: { career: CareerState; event: CareerEvent;
@@ -25,9 +26,21 @@ export function SocialScene({ career, event, onChoose }: { career: CareerState; 
   ];
   const date = planned?.date ?? `${career.season}-04-30`;
   const playerBorn = `${Number(date.slice(0, 4))-career.player.age}-01-01`;
-  const relationshipOptions = relationshipActions(life.relationships ?? createRelationshipState(), person, date, playerBorn);
   const adult = career.player.age >= 18 && ageOnDate(person.born, date) >= 18;
-  return <section className="inline-event" aria-label="Cena social jogável">
+  const current = life.relationships ?? createRelationshipState();
+  const relationships = answer ? recordSocialExchange(current, person.id, answer === person.preference) : current;
+  const relationshipOptions = relationshipActions(relationships, person, date, playerBorn);
+  const hint = relationshipProgressHint(relationships, person, date, playerBorn);
+  const blocked = (action: RelationshipAction) => relationshipActionBlock(relationships, action, person.id, career.balance, 5_000);
+  const selected = relationshipAction && relationshipOptions.includes(relationshipAction) && !blocked(relationshipAction)
+    ? relationshipAction : undefined;
+  const afterChoice = selected ? applyRelationshipAction(relationships, selected, {
+    date, playerBorn, person, actionId: `relationship:${event.id}`, wallet: career.balance, ceremonyCost: 5_000,
+  }).state : relationships;
+  const canPlanTogether = adult && afterChoice.items.some((item) => item.npcId === person.id
+    && ['namoro', 'noivado', 'casamento'].includes(item.stage));
+  const resetPlans = () => { setRelationshipAction(''); setFamilyKind(''); };
+  return <section className="inline-event social-controls" aria-label="Cena social jogável">
     <small>VIDA · {plan.kind.toUpperCase()}</small><h3>{plan.title}</h3>
     <p>{plan.setup}</p>
     <label htmlFor={`social-person-${event.id}`}>Com quem passar a folga?</label>
@@ -39,26 +52,37 @@ export function SocialScene({ career, event, onChoose }: { career: CareerState; 
     <p>{event.copy}</p>
     {choice !== 2 && <fieldset><legend>{plan.prompt}</legend>
       {options.map((option) => <button type="button" key={option.id} aria-pressed={answer === option.id}
-        onClick={() => setAnswer(option.id)}>{option.text}</button>)}
+        onClick={() => { setAnswer(option.id); resetPlans(); }}>{option.text}</button>)}
     </fieldset>}
     {choice !== 2 && answer && <p role="status">{answer === person.preference ? 'Você encontrou um assunto em comum.' : 'O assunto não encaixou; a conversa pode continuar.'}</p>}
     <label htmlFor={`social-choice-${event.id}`}>Como passar o restante da folga?</label>
-    <select id={`social-choice-${event.id}`} value={choice} onChange={(e) => setChoice(Number(e.target.value))}>
+    <select id={`social-choice-${event.id}`} value={choice} onChange={(e) => { setChoice(Number(e.target.value)); resetPlans(); }}>
       {event.choices.map((item, index) => <option key={index} value={index}>{item.label}</option>)}
     </select>
-    {choice !== 2 && <><label htmlFor={`social-relationship-${event.id}`}>Vínculo com {person.givenName} (opcional)</label>
-    <select id={`social-relationship-${event.id}`} value={relationshipAction} onChange={(e) => setRelationshipAction(e.target.value as RelationshipAction | '')}>
+    {choice !== 2 && !answer && <p>Escolha um assunto para ver as opções de vínculo ou opte por descansar em casa.</p>}
+    {choice !== 2 && answer && <><label htmlFor={`social-relationship-${event.id}`}>Vínculo com {person.givenName} (opcional)</label>
+    {hint && <p>{hint}</p>}
+    <select id={`social-relationship-${event.id}`} value={selected ?? ''} onChange={(e) => {
+      setRelationshipAction(e.target.value as RelationshipAction | ''); setFamilyKind('');
+    }}>
       <option value="">Manter o vínculo atual</option>
-      {relationshipOptions.map((action) => <option value={action} key={action}>{action === 'casar' ? 'Casar · cerimônia simples US$ 5.000' : action}</option>)}
+      {relationshipOptions.map((action) => {
+        const reason = blocked(action);
+        const breaksAgreement = ['ficar', 'namorar'].includes(action) && relationships.items.some((item) =>
+          item.npcId !== person.id && item.exclusive && item.stage !== 'ex');
+        return <option value={action} key={action} disabled={Boolean(reason)}>
+          {relationshipActionLabels[action]}{reason ? ` · ${reason}` : breaksAgreement ? ' · quebra acordo exclusivo vigente' : ''}
+        </option>;
+      })}
     </select>
-    {adult && <><label htmlFor={`social-family-${event.id}`}>Projeto familiar (opcional)</label>
+    {career.player.age >= 18 && <><label htmlFor={`social-family-${event.id}`}>Projeto familiar (opcional)</label>
       <select id={`social-family-${event.id}`} value={familyKind} onChange={(e) => setFamilyKind(e.target.value as FamilyPlan['kind'] | '')}>
         <option value="">Sem planejamento agora</option><option value="adoption">Planejar adoção, prazo de 6 a 12 meses</option>
-        {life.relationships?.items.some((item) => item.npcId === person.id && ['namoro','noivado','casamento'].includes(item.stage))
+        {canPlanTogether
           && <option value="gestation">Planejar gestação narrativa, nove meses</option>}
       </select></>}</>}
     <button type="button" disabled={choice !== 2 && !answer} onClick={() =>
-      onChoose(choice, choice === 2 ? 'solo' : answer!, choice === 2 ? undefined : relationshipAction || undefined,
-        choice === 2 ? undefined : familyKind || undefined, person.id)}>Concluir cena</button>
+      onChoose(choice, choice === 2 ? 'solo' : answer!, choice === 2 ? undefined : selected,
+        choice === 2 || (familyKind === 'gestation' && !canPlanTogether) ? undefined : familyKind || undefined, person.id)}>Concluir cena</button>
   </section>;
 }

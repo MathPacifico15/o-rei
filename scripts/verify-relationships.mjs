@@ -36,5 +36,9 @@ try{
   assert.match(ended.items[0].history.at(-1).note,/outra pessoa/);}
  apply('terminar','2026-09-01');assert.equal(state.items[0].stage,'ex');assert.equal(state.items[0].incidents.length,1);
  apply('ficar','2027-01-01');assert.equal(state.items.length,2);assert.notEqual(state.items[0].id,state.items[1].id);
+ const context={person,date:'2027-01-01',playerBorn:born};
+ state=applyRelationshipAction(state,'terminar',{...context,actionId:'same-day-end'}).state;
+ state=applyRelationshipAction(state,'ficar',{...context,actionId:'same-day-reopen'}).state;
+ assert.equal(new Set(state.items.map((item)=>item.id)).size,3,'preserves a distinct ID when reopening a relationship on the same day');
  console.log('Relationships: age, transitions, agreements, discovery, idempotency, separation passed.');
 }finally{await vite.close();}

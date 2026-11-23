@@ -17,7 +17,7 @@ import { createMatchMoment, resolveMatchMoment, type MatchMoment, type MatchMome
 import { CAREER_SCENE_TEMPLATES, type MatchMomentResult as Special3DResult } from './special3d';
 import { ensureSocialLife, resolveSocialScene, type SocialPerson } from './social-life';
 import { everydayEvents } from './career-events';
-import { ageOnDate, applyRelationshipAction, createRelationshipState, registerAgreementIncident, resolveScheduledDiscovery, type RelationshipAction } from './relationships';
+import { ageOnDate, applySocialRelationshipAction, createRelationshipState, recordSocialExchange, resolveScheduledDiscovery, type RelationshipAction } from './relationships';
 import { dueFamilyPlans, emptyFamilyLife, familyRecurringCosts, planChild, type FamilyPlan } from './family-life';
 
 export interface DatedCareerEvent { id: string; date: string; kind: 'social'|'dilemma'; event: CareerEvent; shown: boolean }
@@ -511,19 +511,15 @@ export function resolveCalendarCareerEvent(state: CareerState, eventId: string, 
   if (socialResult && socialAnswer !== 'solo' && !selectedPerson) throw new Error('Pessoa da cena social não encontrada');
   let ceremonyCost = 0;
   if (socialResult && socialAnswer !== 'solo' && socialLife?.relationships) {
-    const person = selectedPerson!;
-    socialLife = { ...socialLife, relationships: { ...socialLife.relationships,
-      items: socialLife.relationships.items.map((item) => item.npcId === person.id && item.stage !== 'ex'
-        ? { ...item, affinity: Math.min(100, item.affinity + (socialResult.success ? 7 : 2)),
-            trust: Math.min(100, item.trust + (socialResult.success ? 3 : 1)) } : item) } };
+    socialLife = { ...socialLife, relationships: recordSocialExchange(socialLife.relationships, selectedPerson!.id, socialResult.success) };
   }
   if (socialResult && relationshipAction) {
     const person = selectedPerson!;
     if (state.player.age < 18 && !['encontro','pausar','retomar','terminar'].includes(relationshipAction))
       throw new Error('Romance disponível apenas para adultos');
-    const relationships = applyRelationshipAction(socialLife!.relationships ?? createRelationshipState(), relationshipAction, {
+    const relationships = applySocialRelationshipAction(socialLife!.relationships ?? createRelationshipState(), relationshipAction, {
       date: planned.date, playerBorn: `${Number(planned.date.slice(0,4))-state.player.age}-01-01`,
-      person, actionId: `relationship:${eventId}`, wallet: state.balance, ceremonyCost: 5_000 });
+      person, actionId: `relationship:${eventId}`, wallet: state.balance, ceremonyCost: 5_000, seed: state.seed, seasonId: dated.calendar.season.id });
     ceremonyCost = relationships.cost;
     socialLife = { ...socialLife!, relationships: relationships.state };
   }
