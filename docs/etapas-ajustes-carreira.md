@@ -32,4 +32,8 @@ Validação de domínio com `node scripts/verify-brazil-divisions.mjs`. Para con
 
 Reproduzir a interrupção do jogo a partir do save e identificar a etapa, o calendário e eventuais erros. Corrigir a causa preservando o progresso e testar a continuação após recarga.
 
-O servidor local registrou uma exceção `apelido inválido` ao renderizar a prévia do atleta. Ela deve ser investigada como possível causa de parada; ainda não há prova de que explique todas as interrupções relatadas.
+O erro `apelido inválido` foi reproduzido no Chrome. Um único caractere durante a edição chegava à prévia antes da validação e desmontava o formulário. A edição agora mantém um rascunho e só grava o apelido ao confirmar um valor válido ou esvaziar o campo.
+
+Durante uma temporada, a compra na loja registra saldo, fama, item e débito no mesmo save. Pedir saída abre o painel de propostas também no meio do calendário. É possível cancelar a busca após recarregar e continuar da data salva. Na retomada, uma partida pendente no calendário prevalece sobre a tela incompleta. O jogo reaproveita o lance e a modalidade salvos ou reconstitui um lance antigo quando o checkpoint ainda não existia.
+
+Após `npm run build:local`, use `node scripts/browser-career-recovery.mjs` para reproduzir a edição do apelido, a compra, o pedido de saída e a retomada da mesma partida. A validação usa saves fictícios.

@@ -26,5 +26,13 @@ export function purchaseProduct(state:CareerState,id:ShopItemId):CareerState {
  const player={...state.player,clubIdolatry:{...state.player.clubIdolatry}};
  const fame:Partial<Record<ShopItemId,number>>={carro:2,mansao:2,ilha:4,academia:15};player.fame=Math.min(100,player.fame+(fame[id]??0));
  if(id==='bairro')player.clubIdolatry[player.clubId]=Math.min(100,(player.clubIdolatry[player.clubId]??0)+5);
- return {...state,player,balance:state.balance-item.price,financialLedger:[...(state.financialLedger??[]),{season:state.season,label:item.name,amount:-item.price}],shop:{...state.shop,ownedPermanent:item.category==='Temporada'?state.shop.ownedPermanent:[...state.shop.ownedPermanent,id],activeSeasonal:item.category==='Temporada'?[...state.shop.activeSeasonal,id]:state.shop.activeSeasonal,expires:{...state.shop.expires,...(item.duration?{[id]:state.season+item.duration}: {})}}};
+ const balance = state.balance - item.price;
+ const dated = state.datedSeason;
+ const datedSeason = dated && { ...dated, monthly: { ...dated.monthly, wallet: balance, fame: player.fame,
+   ledger: [...dated.monthly.ledger, {
+     id: `purchase:${dated.calendar.season.id}:${dated.monthly.ledger.length}:${id}`,
+     monthId: dated.calendar.currentDate.slice(0, 7), kind: 'purchase', amount: -item.price, balanceAfter: balance,
+   }],
+ } };
+ return {...state,player,balance,datedSeason,financialLedger:[...(state.financialLedger??[]),{season:state.season,label:item.name,amount:-item.price}],shop:{...state.shop,ownedPermanent:item.category==='Temporada'?state.shop.ownedPermanent:[...state.shop.ownedPermanent,id],activeSeasonal:item.category==='Temporada'?[...state.shop.activeSeasonal,id]:state.shop.activeSeasonal,expires:{...state.shop.expires,...(item.duration?{[id]:state.season+item.duration}: {})}}};
 }

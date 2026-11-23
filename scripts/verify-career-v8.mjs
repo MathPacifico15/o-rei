@@ -105,6 +105,13 @@ try{
  }
  check(engine.shouldRetire(state.player,state.seed),'career reaches retirement');
  const bought=economy.purchaseProduct({...initial,balance:10000000},'psicologo');check(bought.shop.ownedPermanent.includes('psicologo'),'psychologist permanent');check(bought.financialLedger[0].amount===-7680000,'audit purchase');assert.throws(()=>economy.purchaseProduct(bought,'psicologo'));checks++;
+ const {enterDatedSeason}=await server.ssrLoadModule('/game/calendar-career.ts');
+ const datedPurchase=economy.purchaseProduct(enterDatedSeason({...initial,balance:5000000,saveVersion:8}),'carro');
+ const savedPurchase=persistence.decodeSave(JSON.stringify({version:8,career:datedPurchase})).career;
+ check(savedPurchase.datedSeason.monthly.wallet===savedPurchase.balance && savedPurchase.datedSeason.monthly.fame===savedPurchase.player.fame,'dated purchase keeps wallet and fame consistent after reload');
+ const purchaseEntries=savedPurchase.datedSeason.monthly.ledger.filter(entry=>entry.kind==='purchase');
+ check(purchaseEntries.length===1 && purchaseEntries[0].amount===-3600000 && purchaseEntries[0].balanceAfter===savedPurchase.balance,'dated purchase debited exactly once');
+ assert.throws(()=>economy.purchaseProduct(savedPurchase,'carro'),/já está ativo/);checks++;
  const oldShopPrices={chef:3360000,fisio:4960000,psicologo:3840000,preparador:5600000,empresario:4400000,chuteiras:105000,ferias:84000,suplementacao:96000,analista:132000,familia:90000,imprensa:114000,carro:1800000,casa:3000000,mansao:18000000,ilha:28000000,bairro:15000000,academia:36000000};check(economy.shopProducts.every(item=>item.price===oldShopPrices[item.id]*2),'all existing store prices doubled');
  const supplement=economy.purchaseProduct(initial,'suplementacao');const first=engine.simulateSeason(supplement).state;check(first.shop.activeSeasonal.includes('suplementacao'),'two-season item retained');check(!engine.simulateSeason(first).state.shop.activeSeasonal.includes('suplementacao'),'two-season item expires');
  const a=engine.simulateSeason(initial),b=engine.simulateSeason(bought);check(b.state.player.form>=a.state.player.form,'psychologist boosts form');
