@@ -12,6 +12,10 @@ import { CareerShop } from "@/components/career-shop";
 import { SocialScene } from "@/components/social-scene";
 import { FamilyArrival } from "@/components/family-arrival";
 import { LifePanel } from "@/components/life-panel";
+import { MentalPublicPanel } from "@/components/mental-public-panel";
+import { careerMentalDate, careerMentalState, hasCareerPsychologist, recordCareerMentalEvent, recordMentalCareerChoice,
+  recordMentalSocialChanges, respondToCareerIncident } from "@/game/career-mental";
+import { technicalAttributesByPosition } from "@/game/mental-public";
 import { arriveChild, dueFamilyPlans } from "@/game/family-life";
 
 import "./minigames.css";
@@ -481,6 +485,13 @@ export default function Home() {
       }
       next = { ...next, balance: next.balance + prestige * 50_000, financialLedger:[...(next.financialLedger??[]),{season:history.at(-1)?.season??next.season,label:"Prêmio: "+cupFinal.competitionName,amount:prestige*50_000}], clubHonors: honors, competitionWinners: winners, campaignQualifications: qualification, nationalTeam: national ? { ...next.nationalTeam, titles: [...next.nationalTeam.titles, cupFinal.competitionName] } : next.nationalTeam };
     }
+    const competition = competitions.find((item) => item.id === cupFinal.competitionId);
+    if (!source.datedSeason && titleWon && competition) {
+      const trophyId = `legacy-trophy:${history.at(-1)?.season ?? source.season}:${competition.id}:${national ? player.nationality : player.clubId}`;
+      next = recordCareerMentalEvent(next, { id: trophyId, trophyId, date: careerMentalDate(source),
+        cause: `Título · ${competition.name}`, kind: competition.kind === 'league' ? 'league_title'
+          : competition.kind === 'continental' || competition.kind === 'international' ? 'continental_title' : 'national_cup_title' });
+    }
     return applyFinalConsequence(next, cupFinal, won);
   }
   function resolveWorldDecision(won: boolean) {
@@ -682,7 +693,11 @@ export default function Home() {
       return;
     }
 
-    player.fame = Math.max(0, Math.min(100, player.fame + soften(choice.fame)));
+    const mental = recordMentalCareerChoice(career, event, index, careerMentalDate(career),
+      `legacy-choice:${lastResult?.season ?? career.season}:${event.id}`, soften(choice.fame));
+    player.fame = mental.player.fame;
+    player.happiness = mental.player.happiness;
+    player.followers = mental.player.followers;
     player.form = Math.max(0, Math.min(100, player.form + (choice.form ?? 0)));
     player.salary = Math.max(0, player.salary + (choice.salary ?? 0));
     player.injuries = Math.max(player.injuries, choice.injuryWeeks ?? 0);
@@ -690,7 +705,7 @@ export default function Home() {
     const consequence = eventConsequence(event, choice);
     const history = [...career.history];
     if (history.length) history[history.length - 1] = { ...history[history.length - 1], consequences: [...(history[history.length - 1].consequences ?? []), consequence] };
-    setCareer({ ...rememberClubMilestones({ ...career, player }), history, shop: protectedByPress ? { ...career.shop, activeSeasonal: career.shop.activeSeasonal.filter(id=>id!=="imprensa") } : career.shop });
+    setCareer({ ...rememberClubMilestones({ ...mental, player }), history, shop: protectedByPress ? { ...career.shop, activeSeasonal: career.shop.activeSeasonal.filter(id=>id!=="imprensa") } : career.shop });
     setLastResult(history[history.length - 1] ?? lastResult);
     setSeasonConsequences((items) => [...items, consequence]);
     // The resolved event must leave the panel before a pending final can start.
@@ -797,6 +812,21 @@ export default function Home() {
   if (screen === "celebration" && celebration) return <Celebration celebration={celebration} onClose={() => { setCelebration(null); advanceFinalQueue(); }} />;
   if (screen === "legacy") return <CareerRetrospective career={career} retired onClose={()=>{setResumeScreen("legacy");setScreen("home")}} onRestart={()=>{setCareer(null);setScreen("home")}} />;
 
+  const mentalDashboard = screen === 'career' ? (() => {
+    const date = careerMentalDate(career);
+    const base = career.player.attributes;
+    const effective = career.datedSeason?.pendingMoment?.effectiveAttributesSnapshot;
+    const technicalPreview = effective && [
+      { label: 'Overall', base: computeOvr(career.player), effective: computeOvr({ ...career.player, attributes: { ...base, ...effective } }) },
+      ...technicalAttributesByPosition[career.player.position].map((key) => ({ label: attributeLabels[key], base: base[key], effective: effective[key] })),
+    ];
+    return <MentalPublicPanel state={careerMentalState(career)} date={date} psychologist={hasCareerPsychologist(career)}
+      busy={calendarRunning || Boolean(event || activeGame || career.datedSeason?.pendingFixtureId)}
+      technicalPreview={technicalPreview} onRespond={(id, response) => {
+        try { setCareer(respondToCareerIncident(career, id, response)); }
+        catch (error) { setToast(error instanceof Error ? error.message : 'Resposta indisponível'); }
+      }}/>;
+  })() : null;
   return <><div className="save-tools"><button onClick={()=>setShowHistory(true)}>VER CARREIRA</button><button onClick={()=>setTrainingMenu(true)}>TREINAR MINIJOGOS</button><button onClick={()=>{let raw:string;try{raw=exportCareerBackup(localStorage)}catch(error){setToast((error as Error).message);return}const url=URL.createObjectURL(new Blob([raw],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="o-rei-backup.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}}>EXPORTAR SAVE</button><label>IMPORTAR SAVE<input type="file" accept="application/json" hidden onChange={async(e)=>{const file=e.target.files?.[0];if(!file)return;try{importCareerBackup(localStorage,await file.text());window.location.reload()}catch(error){setToast((error as Error).message)}}}/></label>{typeof window!=="undefined"&&localStorage.getItem(PORTABLE_BACKUP_KEY)&&<button onClick={()=>{try{const raw=localStorage.getItem(PORTABLE_BACKUP_KEY);if(!raw)throw Error("Ainda não há backup anterior à sincronização.");importCareerBackup(localStorage,raw);window.location.reload()}catch(error){setToast((error as Error).message)}}}>RECUPERAR ANTES DA SINCRONIZAÇÃO</button>}<button onClick={()=>{try{const raw=localStorage.getItem(BACKUP_KEY);if(!raw)throw Error("Ainda não há backup anterior.");const save=decodeSave(raw);writeSave(localStorage,save);window.location.reload()}catch(error){setToast((error as Error).message)}}}>RECUPERAR BACKUP</button></div>
   {showHistory&&<CareerRetrospective career={career} onClose={()=>setShowHistory(false)}/>}
   {trainingMenu&&<div className="career-overlay training-overlay" role="dialog" aria-modal="true" aria-label="Centro de treino"><section className="shop-wrap training-wrap"><header className="training-heading"><div><small>O REI · CAMPO DE TREINO</small><h2>Prepare a próxima decisão.</h2><p>Escolha um desafio. A dificuldade pode ser ajustada antes de começar.</p></div><button className="training-close" autoFocus onClick={()=>setTrainingMenu(false)}>Voltar ×</button></header><div className="training-catalog">
@@ -814,7 +844,7 @@ export default function Home() {
     career.datedSeason?.calendar.currentDate ?? career.lastCalendarDate ?? `${career.season}-12-31`).map((plan) =>
     <FamilyArrival key={plan.id} plan={plan} onArrive={(name) => { const socialLife = career.socialLife!;
       const family = arriveChild(socialLife.family!, { actionId: `arrival:${plan.id}`, planId: plan.id, date: plan.dueAt, name });
-      setCareer({ ...career, socialLife: { ...socialLife, family } }); }} />)}
+      setCareer(recordMentalSocialChanges(career, { ...career, socialLife: { ...socialLife, family } })); }} />)}
   {screen === 'career' && <LifePanel career={career} busy={calendarRunning || Boolean(event)} onChange={(socialLife, expense = 0) => {
     const dated = career.datedSeason;
     const balance = career.balance - expense;
@@ -822,9 +852,9 @@ export default function Home() {
     const monthly = dated?.monthly && expense ? { ...dated.monthly, wallet: dated.monthly.wallet - expense,
       ledger: [...dated.monthly.ledger, { id, monthId: dated.calendar.currentDate.slice(0,7),
         kind: 'ceremony', amount: -expense, balanceAfter: dated.monthly.wallet - expense }] } : dated?.monthly;
-    setCareer({ ...career, socialLife, balance, datedSeason: dated && { ...dated, monthly: monthly! } });
+    setCareer(recordMentalSocialChanges(career, { ...career, socialLife, balance, datedSeason: dated && { ...dated, monthly: monthly! } }));
   }} />}
-  {screen === "shop" && <CareerShop career={career} onBack={() => setScreen("career")} onChange={setCareer} onToast={setToast} />}<Career career={career} club={club} result={lastResult} event={event} seasonSummary={seasonSummary} seasonConsequences={seasonConsequences} upgradeReady={upgradeReady} calendarRunning={calendarRunning} calendarFast={calendarFast} onToggleCalendarFast={() => setCalendarFast((value) => !value)} onChooseEvent={chooseEvent} onChooseCard={takeCard} onChooseEvolution={chooseEvolution} onSkipCard={() => setToast("Escolha uma das três cartas para preparar a temporada.")} onRedrawCards={()=>{if(!upgradeReady||career.pendingEvolution||!canRedrawCards(career))return;setCareer(redrawCards(career));setToast("Três novas opções. Esta troca fica disponível novamente em duas temporadas.")}} toast={toast} onDismiss={() => setToast(null)} onAvatarChange={(avatar)=>{try{setCareer({...career,player:{...career.player,avatar:parseAvatarIdentity(avatar,career.player.age)}})}catch(error){setToast(error instanceof Error?error.message:"Aparência inválida.")}}} onPlay={playSeason} onShop={() => setScreen("shop")} onRenew={renewContract} onProposal={acceptProposal} onNegotiate={(clubId,priority)=>{const outcome=negotiateOffer(career,clubId,mulberry32(career.seed+career.season*167+clubId.split('').reduce((n,c)=>n+c.charCodeAt(0),0)),priority);setCareer(outcome.state);setToast(outcome.message)}} onStay={()=>setCareer({...career,marketWindow:career.marketAfterLoan,marketAfterLoan:undefined})} onLoan={requestLoan} onCountry={(country)=>{const kind=career.marketWindow?.kind??"transfer";const next=createMarketWindow(career,mulberry32(career.marketWindow?.seed??(career.seed+career.season*311+(kind==="loan"?73:0))),country||undefined,kind);setCareer({...career,marketWindow:next});}} onExit={()=>{if((career.exitRequests??0)>=2)return setToast("Você já usou os dois pedidos de saída.");const p={...career.player,clubIdolatry:{...career.player.clubIdolatry,[career.player.clubId]:Math.max(0,(career.player.clubIdolatry[career.player.clubId]??0)-3)}};const next={...career,player:p,exitRequests:(career.exitRequests??0)+1};setCareer({...next,marketWindow:prepareMarketWindow(next)});setToast("Seu representante abriu conversas. Idolatria −3.")}} activeGame={activeGame} gameAttempt={gameAttempt} onRestartGame={() => setGameAttempt((attempt) => attempt + 1)} onFinishGame={completeMiniGame} onOpenSpecial={() => setSpecialCareerOpen(true)} /></>;
+  {screen === "shop" && <CareerShop career={career} onBack={() => setScreen("career")} onChange={setCareer} onToast={setToast} />}<Career mentalDashboard={mentalDashboard} career={career} club={club} result={lastResult} event={event} seasonSummary={seasonSummary} seasonConsequences={seasonConsequences} upgradeReady={upgradeReady} calendarRunning={calendarRunning} calendarFast={calendarFast} onToggleCalendarFast={() => setCalendarFast((value) => !value)} onChooseEvent={chooseEvent} onChooseCard={takeCard} onChooseEvolution={chooseEvolution} onSkipCard={() => setToast("Escolha uma das três cartas para preparar a temporada.")} onRedrawCards={()=>{if(!upgradeReady||career.pendingEvolution||!canRedrawCards(career))return;setCareer(redrawCards(career));setToast("Três novas opções. Esta troca fica disponível novamente em duas temporadas.")}} toast={toast} onDismiss={() => setToast(null)} onAvatarChange={(avatar)=>{try{setCareer({...career,player:{...career.player,avatar:parseAvatarIdentity(avatar,career.player.age)}})}catch(error){setToast(error instanceof Error?error.message:"Aparência inválida.")}}} onPlay={playSeason} onShop={() => setScreen("shop")} onRenew={renewContract} onProposal={acceptProposal} onNegotiate={(clubId,priority)=>{const outcome=negotiateOffer(career,clubId,mulberry32(career.seed+career.season*167+clubId.split('').reduce((n,c)=>n+c.charCodeAt(0),0)),priority);setCareer(outcome.state);setToast(outcome.message)}} onStay={()=>setCareer({...career,marketWindow:career.marketAfterLoan,marketAfterLoan:undefined})} onLoan={requestLoan} onCountry={(country)=>{const kind=career.marketWindow?.kind??"transfer";const next=createMarketWindow(career,mulberry32(career.marketWindow?.seed??(career.seed+career.season*311+(kind==="loan"?73:0))),country||undefined,kind);setCareer({...career,marketWindow:next});}} onExit={()=>{if((career.exitRequests??0)>=2)return setToast("Você já usou os dois pedidos de saída.");const p={...career.player,clubIdolatry:{...career.player.clubIdolatry,[career.player.clubId]:Math.max(0,(career.player.clubIdolatry[career.player.clubId]??0)-3)}};const next={...career,player:p,exitRequests:(career.exitRequests??0)+1};setCareer({...next,marketWindow:prepareMarketWindow(next)});setToast("Seu representante abriu conversas. Idolatria −3.")}} activeGame={activeGame} gameAttempt={gameAttempt} onRestartGame={() => setGameAttempt((attempt) => attempt + 1)} onFinishGame={completeMiniGame} onOpenSpecial={() => setSpecialCareerOpen(true)} /></>;
 }
 
 const evolutionFocusLabel: Record<EvolutionFocus, string> = { assinatura: "Assinatura", estilo: "Estilo", liderancaFisica: "Liderança e físico" };
@@ -902,7 +932,7 @@ function MarketPanel({career,club,onProposal,onNegotiate,onStay,onCountry}:{care
   return <section className="inline-event market-inline"><small>{market.kind==="loan"?"EMPRÉSTIMOS":"JANELA DE MERCADO"} · {market.offers.length} PROPOSTAS</small><h3>Escolha seu próximo caminho.</h3><p>{market.preferredCountry?`Busca priorizada: ${market.preferredCountry}. `:"Busca mundial. "}{market.kind==="loan"?"O retorno ao clube de origem acontece ao fim do empréstimo.":"A apresentação ao novo clube ocorre na próxima temporada."}</p>{market.offers.length<5&&<p>Há poucas propostas para este perfil nesta janela.</p>}<p>Uma negociação por clube: 55% de aceitação, 30% de recusa mantendo a oferta e 15% de retirada.</p><button onClick={onStay}>{market.kind==="loan"?"VOLTAR SEM EMPRÉSTIMO":"PERMANECER SEM RENOVAR"}</button><div className="inline-offers">{market.offers.map(offer=>{const target=clubs.find(item=>item.id===offer.clubId)??club;const league=competitions.find(item=>item.id===(career.leagueAssignments[target.id]??target.leagueId));const used=career.negotiatedOffers?.includes(`${career.season}:${market.kind??"transfer"}:${offer.clubId}`)||career.negotiatedOffers?.includes(`${career.season}:${offer.clubId}`);return <article key={offer.clubId}><ClubCrest club={target} small/><div><b>{target.name}</b><span>{target.country} · {league?.name??"Liga"} · {offer.role.toUpperCase()} · {offer.seasons} {offer.seasons===1?"ano":"anos"} · {offer.expectedMinutes}% dos jogos</span><strong>{formatMonthlySalary(offer.monthlySalary)}</strong><small>{offer.idolatryChange<0?`${offer.idolatryChange} idolatria ao sair`:market.kind==="loan"?"Retorno ao clube de origem":"Nova oportunidade"}</small><div className="market-negotiations"><button disabled={used} onClick={()=>onNegotiate(offer.clubId,"salary")}>NEGOCIAR SALÁRIO ATÉ +12%</button><button disabled={used||offer.role==="estrela"} onClick={()=>onNegotiate(offer.clubId,"role")}>NEGOCIAR PAPEL</button>{market.kind!=="loan"&&<button disabled={used||offer.seasons>=5} onClick={()=>onNegotiate(offer.clubId,"duration")}>NEGOCIAR +1 ANO</button>}</div></div><button onClick={()=>onProposal(offer)}>ASSINAR</button></article>})}</div>{market.kind!=="loan"&&<button className="market-renewal" onClick={()=>onProposal(market.renewal)}><ClubCrest club={club} small/> RENOVAR COM {club.name.toUpperCase()} · {market.renewal.expectedMinutes}% DOS JOGOS · {formatMonthlySalary(market.renewal.monthlySalary)}</button>}</section>;
 }
 
-function Career({ career, club, result, event, seasonSummary, seasonConsequences, upgradeReady, calendarRunning, calendarFast, onToggleCalendarFast, onChooseEvent, onChooseCard, onChooseEvolution, onSkipCard, onRedrawCards, toast, onDismiss, onPlay, onShop, onRenew, onProposal, onNegotiate, onStay, onLoan, onCountry, onExit, onAvatarChange, activeGame, gameAttempt, onRestartGame, onFinishGame, onOpenSpecial }: { career: CareerState; club: Club; result: SeasonResult | null; event: CareerEvent | null; seasonSummary: boolean; seasonConsequences: string[]; upgradeReady: boolean; calendarRunning: boolean; calendarFast: boolean; onToggleCalendarFast: () => void; onChooseEvent: (index: number) => void; onChooseCard: (card: UpgradeCard) => void; onChooseEvolution: (focus: EvolutionFocus) => void; onSkipCard: () => void; onRedrawCards: () => void; toast: string | null; onDismiss: () => void; onPlay: () => void; onShop: () => void; onRenew: () => void; onNegotiate:(clubId:string,priority:"salary"|"role"|"duration")=>void; onStay:()=>void; onLoan:()=>void; onCountry:(country:string)=>void; onExit:()=>void; onAvatarChange:(avatar:AvatarIdentity)=>void; onProposal: (offer: NonNullable<CareerState["marketWindow"]>["offers"][number] | NonNullable<CareerState["marketWindow"]>["renewal"]) => void; activeGame: MiniGameDefinition | null; gameAttempt: number; onRestartGame: () => void; onFinishGame: (result: MiniResult) => void; onOpenSpecial: () => void }) {
+function Career({ mentalDashboard, career, club, result, event, seasonSummary, seasonConsequences, upgradeReady, calendarRunning, calendarFast, onToggleCalendarFast, onChooseEvent, onChooseCard, onChooseEvolution, onSkipCard, onRedrawCards, toast, onDismiss, onPlay, onShop, onRenew, onProposal, onNegotiate, onStay, onLoan, onCountry, onExit, onAvatarChange, activeGame, gameAttempt, onRestartGame, onFinishGame, onOpenSpecial }: { mentalDashboard: import("react").ReactNode; career: CareerState; club: Club; result: SeasonResult | null; event: CareerEvent | null; seasonSummary: boolean; seasonConsequences: string[]; upgradeReady: boolean; calendarRunning: boolean; calendarFast: boolean; onToggleCalendarFast: () => void; onChooseEvent: (index: number) => void; onChooseCard: (card: UpgradeCard) => void; onChooseEvolution: (focus: EvolutionFocus) => void; onSkipCard: () => void; onRedrawCards: () => void; toast: string | null; onDismiss: () => void; onPlay: () => void; onShop: () => void; onRenew: () => void; onNegotiate:(clubId:string,priority:"salary"|"role"|"duration")=>void; onStay:()=>void; onLoan:()=>void; onCountry:(country:string)=>void; onExit:()=>void; onAvatarChange:(avatar:AvatarIdentity)=>void; onProposal: (offer: NonNullable<CareerState["marketWindow"]>["offers"][number] | NonNullable<CareerState["marketWindow"]>["renewal"]) => void; activeGame: MiniGameDefinition | null; gameAttempt: number; onRestartGame: () => void; onFinishGame: (result: MiniResult) => void; onOpenSpecial: () => void }) {
   const player = career.player, ovr = computeOvr(player), idolatry = player.clubIdolatry[player.clubId] ?? 0;
   const top = positionAttributeKeys[player.position].map((key) => [key, player.attributes[key]] as const);
   const seasonGames = result?.games ?? player.games, seasonGoals = result?.goals ?? player.goals, seasonAssists = result?.assists ?? player.assists;
@@ -930,6 +960,7 @@ function Career({ career, club, result, event, seasonSummary, seasonConsequences
           <h2>{result?.nationalTeamTitle ? "CAMPEÃO PELA SELEÇÃO" : result?.title ? "A TEMPORADA FOI SUA" : seasonGames ? "A HISTÓRIA CONTINUA" : "PRONTO PARA ESTREAR?"}</h2>
           <p>{result?.nationalTeamTitle ? `${player.name} conquistou a ${result.nationalTeamTitle} representando ${player.nationality}.` : result ? `${player.name} fechou o ano com números que a torcida vai lembrar.` : `Seu caminho no ${club.name} começa agora. Toda temporada deixa uma marca.`}</p>
           <div className="club-season"><ClubCrest club={club} /><div><b>{clubs.find(c=>c.id===result?.clubId)?.name ?? club.name}</b><span>{result?.leagueName ?? career.currentCompetition}</span></div></div>
+          {mentalDashboard}
           {career.datedSeason && <SeasonCalendar seasonStart={career.datedSeason.calendar.season.startDate} seasonEnd={career.datedSeason.calendar.season.endDate} currentDate={career.datedSeason.calendar.currentDate} editions={calendarView(career)} advancing={calendarRunning} simulatedDecisions={career.datedSeason.simulatedDecisions?.length ?? 0} />}
           {career.datedSeason && <button className="market-action" type="button" onClick={onToggleCalendarFast} aria-pressed={calendarFast}>MODO {calendarFast ? "RÁPIDO" : "NORMAL"} · alterar ritmo</button>}
           <div className="season-stats"><StatTile value={seasonGames} label="JOGOS" /><StatTile value={seasonGoals} label="GOLS" accent /><StatTile value={seasonAssists} label="ASSIST." accent={player.position === "MEI"} /><StatTile value={result?.rating ?? (seasonGames ? seasonRating : "—")} label="NOTA" /><StatTile value={`US$ ${(((result?.annualEarnings ?? 0) / 1_000_000)).toFixed(2)}M`} label="GANHOS" gold /></div>
@@ -1028,7 +1059,8 @@ function Celebration({ celebration, onClose }: { celebration: Celebration; onClo
 function MiniGame({game,result,moment,onFinish,seed,player,playStyle}:{seed:number;player:Player;playStyle:PlayStyle;game:MiniGameDefinition;result:SeasonResult|null;moment?:MatchMoment;onFinish:(result:MiniResult)=>void}) {
   const difficulty=game.difficulty==='easy'?'easy':game.difficulty==='hard'||game.difficulty==='veryHard'?'hard':'standard';
   const final=result?.cupFinal;
-  const challenge:ChallengeContext={attributeLabel:player.position==="GOL"?"Reflexo":"Finalização",finishing:player.position==="GOL"?player.attributes.reflexo:player.attributes.finalizacao,speed:player.attributes.velocidade,identity:playStyle,stakes:final?.stakes==="campaign"||(competitions.find(c=>c.id===final?.competitionId)?.prestige??0)>=85?"high":"normal",campaignRound:(final?.campaignMatchIndex??0)+1};
+  const attributes = moment?.effectiveAttributesSnapshot ?? player.attributes;
+  const challenge:ChallengeContext={attributeLabel:player.position==="GOL"?"Reflexo":"Finalização",finishing:player.position==="GOL"?attributes.reflexo:attributes.finalizacao,speed:attributes.velocidade,identity:playStyle,stakes:final?.stakes==="campaign"||(competitions.find(c=>c.id===final?.competitionId)?.prestige??0)>=85?"high":"normal",campaignRound:(final?.campaignMatchIndex??0)+1};
   const homeClub=clubs.find(club=>club.id===result?.clubId);
   const opponent=clubs.find(club=>club.id===final?.opponentClubId);
   const objectiveLabel = moment && ({ scoreToEqualize:'Marque para empatar',scoreToWin:'Crie a chance de vencer',score:'Amplie a vantagem',assist:'Encontre o passe decisivo',createChance:'Crie uma chance',protectLead:'Proteja o placar' }[moment.objective]);

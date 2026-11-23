@@ -8,7 +8,7 @@ import {
   type CalendarState, type ClubStint, type CompetitionEdition, type Fixture,
 } from './calendar-fixtures';
 import {
-  attentionLimit, calendarSeed, closeCalendarMonth, consumeAttention, createAttentionBudget, scheduleUrgentContinuation, setWorldCupCall, type AttentionBudget,
+  attentionLimit, calendarSeed, closeCalendarMonth, consumeAttention, createAttentionBudget, setWorldCupCall, type AttentionBudget,
   type MonthlyAction, type MonthlyState,
 } from './calendar-budget';
 import type { CareerState, CampaignResult, CareerEvent, ContractRole, LeagueTable } from './types';
@@ -19,8 +19,21 @@ import { ensureSocialLife, resolveSocialScene, type SocialPerson } from './socia
 import { everydayEvents } from './career-events';
 import { ageOnDate, applySocialRelationshipAction, createRelationshipState, recordSocialExchange, resolveScheduledDiscovery, type RelationshipAction } from './relationships';
 import { dueFamilyPlans, emptyFamilyLife, familyRecurringCosts, planChild, type FamilyPlan } from './family-life';
+import { advanceCareerMedia, openCareerMentalMonth, recordCareerMentalEvent, recordMentalCalendarChanges, recordMentalCareerChoice, recordMentalSocialChanges,
+  technicalMomentAttributes } from './career-mental';
 
 export interface DatedCareerEvent { id: string; date: string; kind: 'social'|'dilemma'; event: CareerEvent; shown: boolean }
+
+const pressEvents: Record<NonNullable<CareerEvent['mentalTemplate']>, Omit<CareerEvent, 'id' | 'context' | 'mentalTemplate'>> = {
+  'press-rumor': { title: 'Um rumor circula', copy: 'Um perfil ficcional publicou uma alegação sem prova sobre sua presença em um treino.',
+    choices: [{ label: 'Preparar um esclarecimento' }, { label: 'Aguardar uma apuração' }] },
+  'press-publication': { title: 'Vídeo da zona mista', copy: 'Um vídeo integral confirma que seu atleta interrompeu bruscamente uma coletiva ficcional.',
+    choices: [{ label: 'Preparar uma resposta pública' }, { label: 'Reservar tempo para ler a publicação' }] },
+  'press-contract': { title: 'Compromisso de mídia', copy: 'Uma marca ficcional oferece uma participação em outubro. Falta sem reagendamento tem custo máximo de US$ 1.500.',
+    choices: [{ label: 'Aceitar a obrigação e o teto de US$ 1.500' }, { label: 'Recusar a proposta' }] },
+  'press-obligation': { title: 'Dia da campanha', copy: 'A participação em uma campanha ficcional está marcada hoje. Se faltar sem reagendar, o descumprimento pode custar até US$ 1.500.',
+    choices: [{ label: 'Comparecer conforme o combinado' }, { label: 'Faltar sem reagendar · até US$ 1.500' }] },
+};
 
 export interface DatedSeasonState {
   version: 1;
@@ -61,11 +74,14 @@ function createEventPlan(seasonId: string, seed: number, startYear: number, euro
         { label: 'Ficar em casa e descansar', form: 4 },
       ] } };
   const count = calendarSeed(seed, seasonId, 'dilemma-count', seasonId, 0) % (worldCupPending ? 2 : 3);
+  const press = calendarSeed(seed, seasonId, 'media-template', seasonId, 0) % 4;
   const dilemmas: DatedCareerEvent[] = Array.from({ length: count }, (_, index) => {
     const id = `dilemma:${seasonId}:${index}`;
     const source = everydayEvents[calendarSeed(seed, seasonId, 'dilemma-template', id, 0) % everydayEvents.length];
+    const mentalTemplate = press === 3 && count === 2 ? index === 0 ? 'press-contract' : 'press-obligation'
+      : index === 0 ? [undefined, 'press-rumor', 'press-publication'][press] as CareerEvent['mentalTemplate'] : undefined;
     return { id, date: `${dilemmaYear}-${index ? '10' : '08'}-28`, kind: 'dilemma' as const, shown: false,
-      event: { ...source, id } };
+      event: mentalTemplate ? { ...pressEvents[mentalTemplate], id, context: 'imprensa', mentalTemplate } : { ...source, id } };
   });
   return [social, ...dilemmas].sort((a,b) => a.date.localeCompare(b.date));
 }
@@ -83,9 +99,10 @@ function bridgeBetweenSeasons(source: CareerState): CareerState {
   if (date >= nextSeason.startDate) return source;
   if (!date.endsWith('-01')) throw new Error('Intervalo entre temporadas deve começar no primeiro dia do mês');
   const birthday = `${String((source.seed % 12) + 1).padStart(2, '0')}-${String((source.seed % 28) + 1).padStart(2, '0')}`;
+  let state = source;
   let monthly: MonthlyState = { wallet: source.balance, happiness: source.player.happiness ?? 65,
     fatigue: source.player.fatigue ?? 0, fame: source.player.fame,
-    followers: source.player.followers ?? Math.round(500 + 200 * source.player.fame ** 2),
+    followers: source.player.followers ?? 500,
     monthlySalary: source.contract.monthlySalary, recurringCosts: [], effects: [],
     processedMonths: [], processedActionIds: [], ledger: [] };
   let birthdays = 0;
@@ -97,14 +114,16 @@ function bridgeBetweenSeasons(source: CareerState): CareerState {
       ? [{ id: `bridge:birthday:${birthDate}`, date: birthDate, kind: 'birthday', happinessDelta: 1 }] : [];
     monthly = { ...monthly, recurringCosts: source.socialLife?.family
       ? familyRecurringCosts(source.socialLife.family, source.contract.monthlySalary, monthEnd(date)) : [] };
-    const closed = closeCalendarMonth(monthly, month, actions, true);
+    state = openCareerMentalMonth(state, date);
+    monthly = { ...monthly, happiness: state.player.happiness!, fame: state.player.fame, followers: state.player.followers! };
+    const closed = closeCalendarMonth(monthly, month, actions, true, true);
     monthly = closed.state;
     if (hasBirthday) birthdays++;
     date = nextDay(monthEnd(date));
   }
   const known = new Set((source.monthlyLedger ?? []).map((entry) => entry.id));
   const lastBridgeDate = new Date(Date.parse(`${nextSeason.startDate}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-  return { ...source, balance: monthly.wallet, lastCalendarDate: lastBridgeDate,
+  return { ...state, balance: monthly.wallet, lastCalendarDate: lastBridgeDate,
     player: { ...source.player, age: source.player.age + birthdays, happiness: monthly.happiness,
       fatigue: monthly.fatigue, fame: monthly.fame, followers: monthly.followers },
     monthlyLedger: [...(source.monthlyLedger ?? []), ...monthly.ledger.filter((entry) => !known.has(entry.id))] };
@@ -241,7 +260,7 @@ const playerNationalId = (state: CareerState) => `national-${countries.find((cou
 export function careerMoment(fixture: Fixture, edition: CompetitionEdition, state: CareerState, strengths: Record<string, number>): MatchMoment {
   const moment = createMatchMoment({ fixture, edition, careerSeed: state.seed,
     playerId: state.player.id, playerClubId: edition.competitionId === 'wc' ? playerNationalId(state) : state.player.clubId,
-    position: state.player.position, effectiveAttributesSnapshot: { ...state.player.attributes }, strengths });
+    position: state.player.position, effectiveAttributesSnapshot: technicalMomentAttributes(state, fixture.date), strengths });
   const knockoutDecider = (edition.format === 'knockout' || edition.format === 'external')
     && (fixture.phase === 'semifinal' || fixture.phase === 'final');
   if (!knockoutDecider) return moment;
@@ -354,7 +373,7 @@ export function startCareerCalendar(state: CareerState): DatedSeasonState {
   if (state.cardEvolution?.season === state.season) attention = consumeAttention(attention, 'card', `card:${state.season}`);
   const monthly: MonthlyState = {
     wallet: state.balance, happiness: state.player.happiness ?? 65, fatigue: state.player.fatigue ?? 0, fame: state.player.fame,
-    followers: state.player.followers ?? Math.round(500 + 200 * state.player.fame ** 2),
+    followers: state.player.followers ?? 500,
     monthlySalary: state.contract.monthlySalary, recurringCosts: [], effects: [], processedMonths: [], processedActionIds: [], ledger: [],
   };
   return {
@@ -385,12 +404,16 @@ export function worldCupMomentAvailable(dated: DatedSeasonState, edition: Compet
 }
 
 export function advanceCareerCalendar(state: CareerState, commandId: string): { state: CareerState; pendingFixture?: Fixture; pendingEvent?: CareerEvent; pendingFamilyPlanId?: string; finished: boolean; delayMs: number } {
-  const dated = state.datedSeason ?? startCareerCalendar(state);
+  let dated = state.datedSeason ?? startCareerCalendar(state);
   if (dated.processedCommandIds.includes(commandId)) return { state, finished: false, delayMs: 0 };
   if (dated.pendingFixtureId) {
     const edition = dated.calendar.editions.find((item) => item.fixtures.some((fixture) => fixture.id === dated.pendingFixtureId));
     const fixture = edition?.fixtures.find((item) => item.id === dated.pendingFixtureId);
     if (!edition || !fixture) throw new Error('Partida pendente ausente');
+    if (!dated.pendingMoment) {
+      state = openCareerMentalMonth({ ...state, datedSeason: dated }, fixture.date);
+      dated = state.datedSeason!;
+    }
     const pendingMoment = dated.pendingMoment ?? careerMoment(fixture, edition, state, strengthMap(state));
     const fixtureAppearances = { ...dated.fixtureAppearances,
       [fixture.id]: dated.fixtureAppearances?.[fixture.id] ?? { clubId: edition.competitionId === 'wc' ? playerNationalId(state) : state.player.clubId, played: true,
@@ -401,11 +424,19 @@ export function advanceCareerCalendar(state: CareerState, commandId: string): { 
   const family = state.socialLife?.family;
   const dueNow = family && dueFamilyPlans(family, dated.calendar.currentDate)[0];
   if (dueNow) return { state: { ...state, datedSeason: dated }, pendingFamilyPlanId: dueNow.id, finished: false, delayMs: 0 };
+  if (state.socialLife?.relationships) {
+    const relationships = resolveScheduledDiscovery(state.socialLife.relationships, dated.calendar.currentDate);
+    state = recordMentalSocialChanges(state, { ...state, datedSeason: dated, socialLife: { ...state.socialLife, relationships } });
+    dated = state.datedSeason!;
+  }
   if (dated.monthly.processedMonths.includes(dated.calendar.season.endDate.slice(0, 7))) return { state: { ...state, datedSeason: dated }, finished: true, delayMs: 0 };
   const monthTarget = nextCalendarDate(dated);
   const nextArrival = family?.plans.filter((plan) => plan.status === 'pending' && plan.dueAt > dated.calendar.currentDate && plan.dueAt <= monthTarget)
     .sort((a, b) => a.dueAt.localeCompare(b.dueAt))[0];
-  const target = nextArrival?.dueAt ?? monthTarget;
+  const nextDiscovery = state.socialLife?.relationships?.items.flatMap((item) => item.incidents)
+    .filter((incident) => !incident.discovered && incident.discoveryDate && incident.discoveryDate > dated.calendar.currentDate && incident.discoveryDate <= monthTarget)
+    .map((incident) => incident.discoveryDate!).sort()[0];
+  const target = [monthTarget, ...(nextArrival ? [nextArrival.dueAt] : []), ...(nextDiscovery ? [nextDiscovery] : [])].sort()[0];
   const simulatedDecisions: string[] = [];
   const fixtureAppearances = { ...(dated.fixtureAppearances ?? {}) };
   const playable = (fixture: Fixture, edition: CompetitionEdition) => {
@@ -444,6 +475,9 @@ export function advanceCareerCalendar(state: CareerState, commandId: string): { 
   let nextDated: DatedSeasonState = { ...dated, calendar: stepped.calendar, fixtureAppearances,
     simulatedDecisions: [...new Set([...(dated.simulatedDecisions ?? []), ...simulatedDecisions])],
     processedCommandIds: [...dated.processedCommandIds, commandId] };
+  state = recordMentalCalendarChanges({ ...state, datedSeason: nextDated }, dated.calendar, stepped.calendar);
+  state = advanceCareerMedia(state, stepped.calendar.currentDate);
+  nextDated = state.datedSeason!;
   if (stepped.pendingFixture) {
     const month = stepped.pendingFixture.date.slice(0, 7);
     const eventPlan = nextDated.eventPlan.map((item) => item.date.slice(0, 7) === month && !item.shown
@@ -457,13 +491,24 @@ export function advanceCareerCalendar(state: CareerState, commandId: string): { 
     return { state: { ...state, datedSeason: nextDated }, pendingFixture: stepped.pendingFixture, finished: false, delayMs: 0 };
   }
   const month = target.slice(0, 7);
-  if (nextArrival) {
+  if (nextArrival?.dueAt === target) {
     return { state: { ...state, datedSeason: nextDated }, pendingFamilyPlanId: nextArrival.id, finished: false, delayMs: 0 };
+  }
+  if (nextDiscovery === target && state.socialLife?.relationships) {
+    const relationships = resolveScheduledDiscovery(state.socialLife.relationships, target);
+    state = recordMentalSocialChanges(state, { ...state, socialLife: { ...state.socialLife, relationships } });
+    nextDated = state.datedSeason!;
+    return { state: { ...state, datedSeason: nextDated }, finished: false, delayMs: 0 };
   }
   const event = nextDated.eventPlan.find((item) => !item.shown && item.date.slice(0, 7) === month && item.date <= target);
   if (event) {
-    nextDated = { ...nextDated, pendingEventId: event.id };
-    return { state: { ...state, datedSeason: nextDated }, pendingEvent: event.event, finished: false, delayMs: 0 };
+    const scheduled = event.event.mentalTemplate === 'press-obligation'
+      && !state.mentalPublic?.obligations.some((item) => item.id === `press-obligation:${state.season}`)
+      ? { ...everydayEvents[calendarSeed(state.seed, dated.calendar.season.id, 'dilemma-template', event.id, 0) % everydayEvents.length], id: event.id }
+      : event.event;
+    nextDated = { ...nextDated, pendingEventId: event.id,
+      eventPlan: scheduled === event.event ? nextDated.eventPlan : nextDated.eventPlan.map((item) => item.id === event.id ? { ...item, event: scheduled } : item) };
+    return { state: { ...state, datedSeason: nextDated }, pendingEvent: scheduled, finished: false, delayMs: 0 };
   }
   const playerFixtures = stepped.calendar.editions.flatMap((edition) => edition.fixtures)
     .filter((fixture) => fixture.status === 'complete' && fixture.score && fixture.date.slice(0, 7) === month
@@ -481,9 +526,16 @@ export function advanceCareerCalendar(state: CareerState, commandId: string): { 
     ? [{ id: `birthday:${dated.calendar.season.id}`, date: `${birthYear}-${nextDated.birthday}`,
         kind: 'birthday' as const, happinessDelta: 1 }] : [];
   const actions = [...matchActions, ...nextDated.eventActions.filter((action) => action.date.slice(0, 7) === month), ...birthday];
+  for (const action of actions) {
+    if (action.happinessDelta && action.kind === 'event' && !nextDated.monthly.processedActionIds.includes(action.id)) {
+      state = recordCareerMentalEvent(state, { id: `legacy-calendar:${action.id}`, date: action.date, cause: 'Evento do calendário anterior',
+        happinessDelta: action.happinessDelta });
+    }
+  }
+  nextDated = state.datedSeason!;
   const recurringCosts = [...nextDated.monthly.recurringCosts.filter((cost) => !cost.id.startsWith('family:child:')),
     ...(state.socialLife?.family ? familyRecurringCosts(state.socialLife.family, state.contract.monthlySalary, monthEnd(target)) : [])];
-  const closed = closeCalendarMonth({ ...nextDated.monthly, recurringCosts }, month, actions, false);
+  const closed = closeCalendarMonth({ ...nextDated.monthly, recurringCosts }, month, actions, false, true);
   const after = stepped.calendar.editions.flatMap((edition) => edition.fixtures).filter((fixture) => fixture.status === 'complete').length;
   const attention = nextDated.attention.worldCupPending && month.endsWith('-06')
     ? setWorldCupCall(nextDated.attention, true) : nextDated.attention;
@@ -491,10 +543,12 @@ export function advanceCareerCalendar(state: CareerState, commandId: string): { 
   const finished = target === dated.calendar.season.endDate;
   const aged = birthday.length && closed.appliedActionIds.includes(birthday[0].id);
   const player = { ...state.player, age: state.player.age + (aged ? 1 : 0),
+    injuries: Math.max(0, state.player.injuries - 4),
     happiness: closed.state.happiness, fatigue: closed.state.fatigue, fame: closed.state.fame, followers: closed.state.followers };
   const socialLife = state.socialLife?.relationships ? { ...state.socialLife,
     relationships: resolveScheduledDiscovery(state.socialLife.relationships, monthEnd(target)) } : state.socialLife;
-  return { state: { ...state, player, socialLife, balance: closed.state.wallet, datedSeason: nextDated }, finished, delayMs: closed.suggestedDelayMs };
+  const settled = recordMentalSocialChanges(state, { ...state, player, socialLife, balance: closed.state.wallet, datedSeason: nextDated });
+  return { state: settled, finished, delayMs: closed.suggestedDelayMs };
 }
 
 export function resolveCalendarCareerEvent(state: CareerState, eventId: string, choiceIndex: number,
@@ -539,17 +593,22 @@ export function resolveCalendarCareerEvent(state: CareerState, eventId: string, 
     socialLife = { ...socialLife!, family };
   }
   const budget = consumeAttention(dated.attention, planned.kind, eventId);
-  const player = { ...state.player, form: Math.max(0, Math.min(100, state.player.form + (choice.form ?? 0))),
-    fame: Math.max(0, Math.min(100, state.player.fame + (choice.fame ?? 0))),
+  const mental = recordMentalCareerChoice(state, planned.event, choiceIndex, planned.date, `choice:${eventId}`);
+  const player = { ...mental.player, form: Math.max(0, Math.min(100, state.player.form + (choice.form ?? 0))),
+    injuries: state.player.injuries + (choice.injuryWeeks ?? 0),
     clubIdolatry: { ...state.player.clubIdolatry,
       [state.player.clubId]: Math.max(0, Math.min(100, (state.player.clubIdolatry[state.player.clubId] ?? 0) + (choice.idolatry ?? 0))) } };
-  return { ...state, player, socialLife, balance: state.balance - ceremonyCost, datedSeason: { ...dated, attention: budget, pendingEventId: undefined,
-    monthly: { ...dated.monthly, fame: player.fame, wallet: dated.monthly.wallet - ceremonyCost,
+  const monthly = mental.datedSeason!.monthly;
+  const next = { ...mental, player, socialLife, balance: state.balance - ceremonyCost, datedSeason: { ...dated, attention: budget, pendingEventId: undefined,
+    monthly: { ...monthly, wallet: monthly.wallet - ceremonyCost,
       ledger: ceremonyCost ? [...dated.monthly.ledger, { id: `ceremony:${eventId}`, monthId: planned.date.slice(0,7),
-        kind: 'ceremony', amount: -ceremonyCost, balanceAfter: dated.monthly.wallet - ceremonyCost }] : dated.monthly.ledger },
-    eventActions: [...dated.eventActions, { id: `event:${eventId}`, date: planned.date, kind: 'event',
-      happinessDelta: planned.kind === 'social' ? 2 : 0 }],
+        kind: 'ceremony', amount: -ceremonyCost, balanceAfter: monthly.wallet - ceremonyCost }] : monthly.ledger },
+    eventActions: [...dated.eventActions, { id: `event:${eventId}`, date: planned.date, kind: 'event' as const }],
     eventPlan: dated.eventPlan.map((item) => item.id === eventId ? { ...item, shown: true } : item) } };
+  const social = recordMentalSocialChanges(state, next);
+  return socialResult?.success && choiceIndex === 1 && !relationshipAction
+    ? recordCareerMentalEvent(social, { id: `family-day:${eventId}`, date: planned.date, kind: 'good_encounter', cause: 'Dia com a família' })
+    : social;
 }
 
 /** A playable final is the only way to resolve a marked requiresPlayable fixture. */
@@ -569,8 +628,8 @@ export function resolveCareerCalendarFinal(state: CareerState, fixtureId: string
   const resolved = resolveMatchMoment(dated.pendingMoment, { won, gameId },
     { fixture, edition, strengths: strengthMap(state) });
   const calendar = resolveCalendarFixture(dated.calendar, edition.id, fixtureId, resolved.fixtureScore, fixture.date);
-  return { ...state, datedSeason: { ...dated, calendar, pendingFixtureId: undefined,
-    pendingMoment: undefined, momentResults: [...(dated.momentResults ?? []), resolved.result] } };
+  return recordMentalCalendarChanges({ ...state, datedSeason: { ...dated, calendar, pendingFixtureId: undefined,
+    pendingMoment: undefined, momentResults: [...(dated.momentResults ?? []), resolved.result] } }, dated.calendar, calendar);
 }
 
 /** The scene's physical outcome is validated before the fixture records its score and trophy. */
@@ -609,8 +668,8 @@ export function resolveCareerCalendarSpecialFinal(state: CareerState, result: Sp
   const resolved = resolveMatchMoment(moment, { won, gameId: `special3d:${result.outcome}`, attemptsUsed: result.attemptsUsed },
     { fixture, edition, strengths: strengthMap(state) });
   const calendar = resolveCalendarFixture(dated.calendar, edition.id, fixture.id, resolved.fixtureScore, fixture.date);
-  return { ...state, datedSeason: { ...dated, calendar, pendingFixtureId: undefined, pendingMoment: undefined,
-    momentResults: [...(dated.momentResults ?? []), { ...resolved.result, physicalResult: structuredClone(result) }] } };
+  return recordMentalCalendarChanges({ ...state, datedSeason: { ...dated, calendar, pendingFixtureId: undefined, pendingMoment: undefined,
+    momentResults: [...(dated.momentResults ?? []), { ...resolved.result, physicalResult: structuredClone(result) }] } }, dated.calendar, calendar);
 }
 
 export function calendarLeagueTables(dated: DatedSeasonState): Record<string, LeagueTable> {

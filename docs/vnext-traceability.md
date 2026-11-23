@@ -20,12 +20,12 @@ Fonte de requisitos: `INSTRUCOES-IA-JOGO-COMPLETO-V2.md`, Parte A. A Parte C con
 | SOC-01 | integrated | `game/social-life.ts`, `components/social-scene.tsx`, `game/calendar-career.ts` | NPC e cena anual persistem; variedade de templates e arcos ainda é limitada | Pessoa reaparece com mesmo ID/nome e histórico |
 | SOC-02 | integrated | `game/relationships.ts`, `components/life-panel.tsx` | Estágios, acordos e histórico persistem; ampliar consequências de longo prazo | Relação muda por regras e mantém memória entre temporadas |
 | SOC-03 | integrated | `game/family-life.ts`, `components/family-arrival.tsx`, `components/life-panel.tsx` | Filhos, planos datados, custos e legado existem; faltam arcos familiares completos | Término preserva filhos e obrigações |
-| MEN-01 | not_started | `Player.form` é métrica esportiva | Felicidade separada e recuperação mensal; depende de CAL-01 | Taças no mesmo mês respeitam teto sem duplicar |
-| MEN-02 | not_started | `game/vnext.ts` reserva `emotionalEffects` | Prioridade e validade de moods; depende de MEN-01 | Mood de maior prioridade expira e revela o anterior |
-| MEN-03 | not_started | `game/overall.ts` atributos base | Modificadores temporários sem alterar base; depende de MEN-02 | Bônus soma uma vez e não modifica resistência indevidamente |
-| MID-01 | not_started | Fame existe, personalidade não | Eixos e rótulos; depende de SOC-01 | Escolha altera no máximo eixos previstos, persiste |
-| MID-02 | prototype | `Player.fame`; `game/vnext.ts` reserva imagem | Seguidores e confiança separados; depende de MID-01 | Fama e seguidores podem divergir sem alterar OVR |
-| MID-03 | not_started | Eventos de imprensa leves | Incidentes, respostas e consequências persistentes; depende de MID-02 e SOC-02 | Incidente volta depois sem reemitir recompensa |
+| MEN-01 | integrated | `game/mental-public.ts`, `game/career-mental.ts`, calendário | Felicidade e recuperação mensal ligadas aos eventos de carreira | Duas taças no mês geram +16 uma vez, inclusive após recarga |
+| MEN-02 | integrated | `game/mental-public.ts`, `components/mental-public-panel.tsx` | Efeitos concorrentes, datas e mitigação visíveis | Pressão expira e revela euforia ainda ativa |
+| MEN-03 | integrated | `careerMoment`, desafios normais e cena 3D | Quatro competências por posição, congeladas em campo | FIN80 → FIN83, resistência e base intactas |
+| MID-01 | integrated | `game/mental-public.ts`, decisões datadas e painel | Quatro eixos, cinco escolhas e histerese | Duas alterações por escolha no máximo, sem efeito esportivo |
+| MID-02 | integrated | `game/mental-public.ts`, fechamento mensal e painel | Fama, audiência e confiança separadas | Fama 70 → 74 e audiência 1.000.000 → 896.490 |
+| MID-03 | integrated | `game/career-mental.ts`, mídia e extrato | Incidentes ficcionais e custo limitado ao compromisso prévio | Resposta, recarga e cobrança única dentro do teto |
 | OPT-01 | prototype | `game/vnext.ts` reserva comando `PLACE_BET` | Atividades opcionais, limites, conteúdo por idade e UI; depende de economia/calendário | Aposta fictícia usa carteira e resolve uma vez |
 | COP-01 | integrated | `game/world-tournaments.ts`, `game/engine.ts` Copa de 48 | Adaptação ao calendário v2 e momentos 3D; depende de ESP-03/CAL-01 | Convocação, eliminação e retorno ao clube sem duplicar título |
 | LOJ-01 | integrated | `game/economy.ts`, `components/career-shop.tsx` | Cobranças mensais, estados emocionais e compra atômica; depende de TEC-02/MEN | Compra e recorrência aparecem uma vez no extrato |

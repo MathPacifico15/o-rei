@@ -178,7 +178,8 @@ export function proratedMonthlySalary(monthId: string, segments: SalarySegment[]
 }
 
 /** The caller persists the returned state and report together in one transaction. */
-export function closeCalendarMonth(current: MonthlyState, monthId: string, actions: MonthlyAction[], fast = false): MonthCloseResult {
+export function closeCalendarMonth(current: MonthlyState, monthId: string, actions: MonthlyAction[], fast = false,
+  mentalManaged = false): MonthCloseResult {
   const nextId = nextMonth(monthId);
   if (current.processedMonths.includes(monthId)) return { state: current, stages: [], appliedActionIds: [], unpaidCosts: [], suggestedDelayMs: 0 };
   const monthStart = `${monthId}-01`;
@@ -193,7 +194,7 @@ export function closeCalendarMonth(current: MonthlyState, monthId: string, actio
   // An effect created during this month remains visible through this month's closure.
   next.effects = next.effects.filter((effect) => !(effect.startsAt < monthStart && effect.endsAt < monthStart));
   stages.push('expireEffects');
-  next.happiness = Math.round(clamp(next.happiness + 0.15 * (65 - next.happiness), 0, 100) * 10) / 10;
+  if (!mentalManaged) next.happiness = Math.round(clamp(next.happiness + 0.15 * (65 - next.happiness), 0, 100) * 10) / 10;
   next.fatigue = clamp(next.fatigue - 12, 0, 100);
   stages.push('recover');
   const credit = (kind: string, id: string, amount: number) => {
@@ -208,7 +209,7 @@ export function closeCalendarMonth(current: MonthlyState, monthId: string, actio
   }
   stages.push('salaryAndBills');
   const audienceTarget = Math.round(500 + 200 * openingFame ** 2);
-  next.followers = Math.max(0, Math.round(next.followers + 0.20 * (audienceTarget - next.followers)));
+  if (!mentalManaged) next.followers = Math.max(0, Math.round(next.followers + 0.20 * (audienceTarget - next.followers)));
   stages.push('organicFollowers');
   const ordered = [...actions].sort((a, b) => a.date.localeCompare(b.date) || (a.kind === 'fixture' ? -1 : b.kind === 'fixture' ? 1 : 0) || a.id.localeCompare(b.id));
   const actionIds = new Set<string>();
@@ -218,7 +219,7 @@ export function closeCalendarMonth(current: MonthlyState, monthId: string, actio
     if (actionIds.has(action.id)) throw new Error(`Ação duplicada: ${action.id}`);
     actionIds.add(action.id);
     if (next.processedActionIds.includes(action.id)) return;
-    next.happiness = Math.round(clamp(next.happiness + (action.happinessDelta ?? 0), 0, 100) * 10) / 10;
+    if (!mentalManaged) next.happiness = Math.round(clamp(next.happiness + (action.happinessDelta ?? 0), 0, 100) * 10) / 10;
     next.fatigue = clamp(next.fatigue + (action.fatigueDelta ?? 0), 0, 100);
     next.fame = clamp(next.fame + (action.fameDelta ?? 0), 0, 100);
     next.followers = Math.max(0, Math.round(next.followers + (action.followerDelta ?? 0)));

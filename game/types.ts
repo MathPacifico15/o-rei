@@ -206,6 +206,7 @@ export interface CareerEvent {
   copy: string;
   sponsor?: { name: string; logo: string };
   context?: string;
+  mentalTemplate?: 'press-rumor' | 'press-publication' | 'press-contract' | 'press-obligation';
   choices: Array<{ label: string; fame?: number; idolatry?: number; form?: number; salary?: number; injuryWeeks?: number }>;
 }
 
@@ -339,6 +340,7 @@ export interface SeasonResult {
 }
 
 export interface CareerState {
+  mentalPublic?: import('./mental-public').MentalPublicState;
   /** Pessoas e cenas sociais preservadas entre temporadas. Ausente em saves anteriores. */
   socialLife?: import('./social-life').SocialLife;
   /** Agenda datada da temporada em andamento. Ausente em saves antigos. */
