@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 
 const server = await createServer({ configFile: false, server: { middlewareMode: true, watch: null } });
 try {
@@ -7,6 +9,12 @@ try {
   const { createSeason, createCompetitionEdition, createCalendar, addEditionToCalendar, advanceCalendarToDate,
     resolveCalendarFixture, clubEditionStatus, leagueTableFromEdition, scheduleExternalFixtures, scheduleWorldGroupStage,
     effectiveMatchStrength, participationForRole, simulateFixtureScore } = calendar;
+  assert.deepEqual(calendar.totalMatchGoals({ home: 0, away: 0, extraTime: { home: 0, away: 1 } }), { home: 0, away: 1 }, 'extra-time goals count in the match score');
+  assert.deepEqual(calendar.totalMatchGoals({ home: 1, away: 1, extraTime: { home: 0, away: 0 }, penalties: { home: 5, away: 4 } }), { home: 1, away: 1 }, 'shootout kicks are not match goals');
+  assert.deepEqual(calendar.totalMatchGoals({ home: 1, away: 0, aggregate: { home: 1, away: 3 } }), { home: 1, away: 0 }, 'aggregate is not the score of this leg');
+  const { SeasonCalendar } = await server.ssrLoadModule('/components/season-calendar.tsx');
+  const displayed = renderToStaticMarkup(React.createElement(SeasonCalendar, { seasonStart: '2026-01-01', seasonEnd: '2026-12-31', currentDate: '2026-06-01', editions: [{ id: 'cup', competitionName: 'Copa', category: 'COPA', format: 'knockout', startDate: '2026-05-01', endDate: '2026-06-01', status: 'champion', phase: 'final', fixtures: [{ id: 'f', date: '2026-06-01', phase: 'final', opponentName: 'Rival', status: 'played', homeGoals: 1, awayGoals: 1, homePenalties: 5, awayPenalties: 4 }] }] }));
+  assert.match(displayed, /1–1 · pênaltis 5–4/, 'calendar displays the shootout separately from match goals');
 
   assert.equal(effectiveMatchStrength(70, 100, 50), 73, 'player contribution capped at +3');
   assert.equal(effectiveMatchStrength(70, 30, 80), 67, 'player contribution capped at -3');

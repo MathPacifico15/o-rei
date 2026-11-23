@@ -29,7 +29,20 @@ const fixtureSchema=z.object({id:z.string().min(1),date:civilDate,homeId:z.strin
 const editionSchema=z.object({id:z.string().min(1),competitionId:z.string().min(1),seasonId:z.string().min(1),start:civilDate,end:civilDate,participants:z.array(z.string().min(1)).min(2),fixtures:z.array(fixtureSchema),standings:z.array(z.object({clubId:z.string(),position:finite,points:finite}).passthrough()),status:z.enum(['scheduled','active','complete']),winnerId:z.string().optional(),format:z.enum(['league','knockout','external']),seed:finite,pointsForWin:finite,tiePolicy:z.enum(['extraTimeAndPenalties','penalties']).optional(),eliminated:z.record(z.string(),z.object({date:civilDate,fixtureId:z.string()})),currentRound:z.number().int().nonnegative(),roundByes:z.array(z.string())}).strict();
 const stintSchema=z.object({id:z.string().min(1),clubId:z.string().min(1),contractId:z.string().min(1),start:civilDate,end:civilDate.optional()}).strict();
 const momentStatsSchema=z.object({goals:z.number().int().nonnegative(),assists:z.number().int().nonnegative(),saves:z.number().int().nonnegative()}).strict();
-const momentResultSchema=z.object({version:z.literal(1),momentId:z.string().min(1),fixtureId:z.string().min(1),gameId:z.string().min(1),won:z.boolean(),attemptsUsed:z.number().int().min(1).max(3),outcome:z.enum(['goal','assist','save','pass','miss']),scoreAtMoment:momentScoreSchema,scoreDelta:momentScoreSchema,finalScore:z.object({home:z.number().int().nonnegative(),away:z.number().int().nonnegative(),aggregate:momentScoreSchema.optional(),extraTime:momentScoreSchema.optional(),penalties:momentScoreSchema.optional()}),playerStats:momentStatsSchema,scorerId:z.string().optional(),assisterId:z.string().optional(),completedAt:z.string()}).strict();
+const physicalActionSchema=z.enum(['received','returned','intercepted','goal','saved','blocked','post','wide','short','keeperCatch','keeperMiss']);
+const physicalResultSchema=z.object({version:z.literal(1),momentId:z.string().min(1),fixtureId:z.string().min(1),attemptsUsed:z.number().int().min(1).max(2),actionResults:z.array(physicalActionSchema).min(1).max(6),scoreDelta:z.object({home:z.number().int().min(0).max(1),away:z.literal(0)}).strict(),scorerId:z.string().optional(),assisterId:z.string().optional(),outcome:physicalActionSchema,completedAt:z.string().regex(/^\d{4}-\d{2}-\d{2}T23:59:00\.000Z$/)}).strict();
+const momentResultSchema=z.object({version:z.literal(1),momentId:z.string().min(1),fixtureId:z.string().min(1),gameId:z.string().min(1),won:z.boolean(),attemptsUsed:z.number().int().min(1).max(3),outcome:z.enum(['goal','assist','save','pass','miss']),scoreAtMoment:momentScoreSchema,scoreDelta:momentScoreSchema,finalScore:z.object({home:z.number().int().nonnegative(),away:z.number().int().nonnegative(),aggregate:momentScoreSchema.optional(),extraTime:momentScoreSchema.optional(),penalties:momentScoreSchema.optional()}),playerStats:momentStatsSchema,scorerId:z.string().optional(),assisterId:z.string().optional(),completedAt:z.string(),physicalResult:physicalResultSchema.optional()}).strict().superRefine((result,ctx)=>{
+  const p=result.physicalResult;
+  if(!p)return;
+  const won=p.outcome==='goal'||p.outcome==='keeperCatch';
+  if(p.momentId!==result.momentId||p.fixtureId!==result.fixtureId||p.attemptsUsed!==result.attemptsUsed||p.completedAt!==result.completedAt
+    ||!['intercepted','goal','saved','blocked','post','wide','short','keeperCatch','keeperMiss'].includes(p.outcome)
+    ||p.actionResults.at(-1)!==p.outcome||result.gameId!==`special3d:${p.outcome}`||result.won!==won
+    ||p.scoreDelta.home!==(p.outcome==='goal'?1:0)||result.scoreDelta.home+result.scoreDelta.away!==p.scoreDelta.home
+    ||result.outcome!==(p.outcome==='goal'?'goal':p.outcome==='keeperCatch'?'save':'miss')
+    ||(p.scorerId!==undefined&&(p.outcome!=='goal'||p.scorerId!==result.scorerId))||p.assisterId!==undefined)
+    ctx.addIssue({code:'custom',message:'Resultado físico 3D incompatível'});
+});
 const momentSchema=z.object({version:z.literal(1),id:z.string().min(1),fixtureId:z.string().min(1),editionId:z.string().min(1),seasonId:z.string().min(1),playerId:z.string().min(1),playerClubId:z.string().min(1),position:z.enum(['ATA','MEI','GOL']),minute:z.number().int().min(1).max(90),score:momentScoreSchema,aggregate:momentScoreSchema.optional(),objective:z.enum(['scoreToEqualize','scoreToWin','score','assist','createChance','protectLead']),sceneTemplateId:z.string().min(1),effectiveAttributesSnapshot:z.record(z.string(),finite),attemptsUsed:z.number().int().min(0).max(3),phase:z.enum(['pending','resolved']),mode:z.enum(['normal','special3d']),seed:finite,resolved:momentResultSchema.optional()}).strict();
 const appearanceSchema=z.object({clubId:z.string().min(1),played:z.boolean(),role:z.enum(['promessa','rotacao','titular','estrela']),expectedMinutes:finite,injured:z.boolean()}).strict();
 const socialPersonSchema=z.object({id:z.string().min(1),givenName:z.string().min(1).max(40),surname:z.string().min(1).max(40),born:civilDate,
@@ -255,6 +268,38 @@ export function writeSave(storage: Pick<Storage,'getItem'|'setItem'>, save: Save
     if (validOld) storage.setItem(BACKUP_KEY, old.length > 100_000 ? compressedBackup(old) : old);
   }
   storage.setItem(SAVE_KEY, next);
+}
+
+/** A stale tab must not silently replace a career saved by another tab. */
+export class SaveConflictError extends Error {
+  constructor() {
+    super('A carreira foi alterada em outra aba. Recarregue para continuar com a versão mais recente.');
+    this.name = 'SaveConflictError';
+  }
+}
+
+type SaveLocks = Pick<LockManager, 'request'>;
+
+/**
+ * Compare the exact primary bytes last observed by this tab before writing.
+ * Web Locks serializes participating tabs where supported. Without it, the
+ * synchronous comparison remains useful but cannot guarantee cross-process
+ * atomicity; callers should also react to browser storage events.
+ */
+export async function writeSaveIfUnchanged(
+  storage: Pick<Storage, 'getItem' | 'setItem'>,
+  save: SaveEnvelope,
+  expectedRaw: string | null,
+  locks?: SaveLocks,
+): Promise<string> {
+  const commit = () => {
+    const observed = storage.getItem(SAVE_KEY);
+    const next = JSON.stringify(save);
+    if (observed !== expectedRaw && observed !== next) throw new SaveConflictError();
+    if (observed !== next) writeSave(storage, save);
+    return next;
+  };
+  return locks ? locks.request('o-rei-career:write', { mode: 'exclusive' }, commit) : commit();
 }
 
 // Compatibility for future backend adapters; local saves use the validated envelope.

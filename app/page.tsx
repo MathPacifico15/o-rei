@@ -34,7 +34,8 @@ import { AvatarCustomizer } from "@/components/avatar-customizer";
 import { OnboardingTrial } from "@/components/onboarding-trial";
 import { SeasonCalendar, type SeasonCalendarEdition } from "@/components/season-calendar";
 import { advanceCareerCalendar, calendarCampaigns, calendarLeagueTables, calendarNationalCampaign, calendarNationalPerformance, calendarPlayerPerformance, enterDatedSeason, resolveCalendarCareerEvent, resolveCareerCalendarFinal, resolveCareerCalendarSpecialFinal, transferWithinCalendar } from "@/game/calendar-career";
-import { clubEditionStatus } from "@/game/calendar-fixtures";
+import { nextCalendarAdvanceId } from "@/game/calendar-command";
+import { clubEditionStatus, totalMatchGoals } from "@/game/calendar-fixtures";
 import { consumeAttention, missingRequiredAttention } from "@/game/calendar-budget";
 import { normalMiniResultToMoment, selectCompatibleMomentGame } from "@/game/minigame-moment-bridge";
 import type { MiniResult } from "@/game/minigame-engine";
@@ -43,7 +44,7 @@ import { decisionScore } from "@/game/world-tournaments";
 const Special3DScene = lazy(() => import("@/components/special3d-scene"));
 import { applyCard, applyCareerCard, applyFinalConsequence, applySeasonEvolution, baseAttributes, chooseUpgradeCards, clubCompetesIn, clubs, competitions, computeOvr, countries, createMarketWindow, prepareMarketWindow, difficultyForFinal, generationalAttributes, legacy, miniGameForFinal, miniGameForSeed, minigames, mulberry32, positionAttributeKeys, resolveWorldMatch, shouldRetire, simulateSeason, supabaseCareer, worldMatchDifficulty, type CareerEvent, type CareerState, type Club, type EvolutionFocus, type MiniGameDefinition, type MiniGameId, type Player, type Position, type SeasonEvolution, type SeasonResult, type UpgradeCard } from "@/game";
 
-import { readSave, writeSave, decodeSave, BACKUP_KEY } from "@/game/persistence";
+import { readSave, writeSave, writeSaveIfUnchanged, SaveConflictError, decodeSave, BACKUP_KEY, SAVE_KEY, type SaveEnvelope } from "@/game/persistence";
 import { decodePortableCareer, exportCareerBackup, importCareerBackup, PORTABLE_BACKUP_KEY, type PortableCareerSave } from "@/game/special3d-backup";
 
 type Screen = "home" | "create" | "career" | "evolution" | "event" | "shop" | "celebration" | "legacy" | "account" | "sync";
@@ -105,7 +106,8 @@ function calendarView(career: CareerState): SeasonCalendarEdition[] {
             opponentName: clubs.find((club) => club.id === opponentId)?.name
               ?? countries.find((country) => `national-${country.code}` === opponentId)?.name ?? opponentId,
             status: fixture.status === 'complete' ? 'played' as const : 'scheduled' as const,
-            homeGoals: fixture.score?.home, awayGoals: fixture.score?.away, isHome: fixture.homeId === clubId };
+            homeGoals: fixture.score ? totalMatchGoals(fixture.score).home : undefined, awayGoals: fixture.score ? totalMatchGoals(fixture.score).away : undefined,
+            homePenalties: fixture.score?.penalties?.home, awayPenalties: fixture.score?.penalties?.away, isHome: fixture.homeId === clubId };
         }),
       };
     });
@@ -207,11 +209,18 @@ export default function Home() {
   const [specialCareerOpen,setSpecialCareerOpen]=useState(false);
   const [specialDebutOpen,setSpecialDebutOpen]=useState(false);
   const [hydrated, setHydrated] = useState(false);
+  const [saveConflict, setSaveConflict] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const saveConflictRef = useRef(false);
+  const knownSave = useRef<string | null>(null);
+  const pendingSave = useRef<SaveEnvelope | null>(null);
+  const saveQueue = useRef<Promise<void>>(Promise.resolve());
   const [resumeScreen, setResumeScreen] = useState<Screen>("career");
   useEffect(() => {
     let cancelled = false;
     queueMicrotask(() => {
       if (cancelled) return;
+      knownSave.current = localStorage.getItem(SAVE_KEY);
       const loaded = readSave(localStorage);
       if (loaded.warning) setToast(loaded.warning);
       if (loaded.save) {
@@ -239,8 +248,16 @@ export default function Home() {
   }, []);
   useEffect(() => {
     if (!hydrated || !career || screen === "home" || screen === "create") return;
-    try { writeSave(localStorage, { version: 8, career, flow: { screen, lastResult, event, eventQueue, seasonSummary, seasonConsequences, upgradeReady, activeGame, gameAttempt, finalQueue, celebration } }); }
-    catch (error) { queueMicrotask(() => setToast(`Não foi possível salvar: ${error instanceof Error ? error.message : 'erro desconhecido'}. Exporte um backup antes de fechar.`)); }
+    const snapshot: SaveEnvelope = { version: 8, career, flow: { screen, lastResult, event, eventQueue, seasonSummary, seasonConsequences, upgradeReady, activeGame, gameAttempt, finalQueue, celebration } };
+    pendingSave.current = snapshot;
+    saveQueue.current = saveQueue.current.then(async () => {
+      if (saveConflictRef.current) return;
+      try { knownSave.current = await writeSaveIfUnchanged(localStorage, snapshot, knownSave.current, navigator.locks); }
+      catch (error) {
+        if (error instanceof SaveConflictError) { saveConflictRef.current = true; setCalendarRunning(false); setSaveConflict(true); }
+        else { saveConflictRef.current = true; setCalendarRunning(false); setSaveError(error instanceof Error ? error.message : 'erro desconhecido'); }
+      }
+    });
   }, [hydrated, career, screen, lastResult, event, eventQueue, seasonSummary, seasonConsequences, upgradeReady, activeGame, gameAttempt, finalQueue, celebration]);
 
   function begin(data: Parameters<typeof createInitialState>[0]) { setEvent(null);setEventQueue([]);setFinalQueue([]);setCelebration(null);setActiveGame(null);setSeasonConsequences([]);setResumeScreen("career");setCareer(createInitialState(data)); setLastResult(null); setUpgradeReady(false); setSeasonSummary(false); setScreen("career"); }
@@ -323,7 +340,7 @@ export default function Home() {
       calendarAdvanceLock.current = true;
       try {
         const dated = career.datedSeason;
-        const commandId = `${dated.calendar.season.id}:advance:${dated.processedCommandIds.length}:${dated.calendar.currentDate}`;
+        const commandId = nextCalendarAdvanceId(dated.calendar.season.id, dated.calendar.currentDate, dated.processedCommandIds);
         const outcome = advanceCareerCalendar(career, commandId);
         if (outcome.pendingFamilyPlanId) {
           setCareer(outcome.state); setCalendarRunning(false);
@@ -558,9 +575,10 @@ export default function Home() {
         const next = resolveCareerCalendarFinal(career, input.fixtureId, input.won, input.gameId);
         const completed = next.datedSeason?.calendar.editions.flatMap((edition) => edition.fixtures)
           .find((fixture) => fixture.id === career.datedSeason?.pendingFixtureId);
-        const score = completed?.score;
+        const score = completed?.score && totalMatchGoals(completed.score);
+        const shootout = completed?.score?.penalties;
         setCareer(next); setActiveGame(null); setLastResult(career.history.at(-1) ?? null);
-        setGameAttempt(0); setToast(`${won ? 'Jogada concluída' : 'Oportunidade desperdiçada'} · ${score ? `${score.home}–${score.away}` : 'partida encerrada'}. O calendário continua.`);
+        setGameAttempt(0); setToast(`${won ? 'Jogada concluída' : 'Oportunidade desperdiçada'} · ${score ? `${score.home}–${score.away}${shootout ? ` (pênaltis ${shootout.home}–${shootout.away})` : ''}` : 'partida encerrada'}. O calendário continua.`);
         setCalendarRunning(true);
       } catch (error) { setToast(error instanceof Error ? error.message : 'Resultado da final inválido.'); }
       return;
@@ -587,7 +605,9 @@ export default function Home() {
       const fixture = next.datedSeason?.calendar.editions.flatMap((edition) => edition.fixtures)
         .find((item) => item.id === result.fixtureId);
       setCareer(next); setActiveGame(null); setLastResult(career.history.at(-1) ?? null);
-      setToast(`Lance 3D: ${result.outcome} · ${fixture?.score ? `${fixture.score.home}–${fixture.score.away}` : 'partida encerrada'}.`);
+      const score = fixture?.score && totalMatchGoals(fixture.score);
+      const shootout = fixture?.score?.penalties;
+      setToast(`Lance 3D: ${result.outcome} · ${score ? `${score.home}–${score.away}${shootout ? ` (pênaltis ${shootout.home}–${shootout.away})` : ''}` : 'partida encerrada'}.`);
       setCalendarRunning(true);
     } catch (error) { setToast(error instanceof Error ? error.message : 'Resultado da cena 3D inválido.'); }
   }
@@ -711,6 +731,7 @@ export default function Home() {
     } catch { setToast("Não foi possível sincronizar. Os dados foram preservados; tente novamente."); }
     finally { syncLock.current = false; setSyncing(false); }
   }
+  if (saveConflict || saveError) return <main className="app-shell form-shell"><section className="form-wrap" role="alert"><div className="eyebrow">{saveConflict ? 'CONFLITO DE SAVE' : 'FALHA AO SALVAR'}</div><h1>{saveConflict ? 'A carreira mudou em outra aba.' : 'Não foi possível salvar a carreira.'}</h1><p>{saveConflict ? 'Esta aba foi pausada para proteger o save mais recente.' : `Esta aba foi pausada para proteger seu progresso. Detalhe: ${saveError}.`} Recarregue para continuar com o último save. Se quiser guardar as alterações desta aba, exporte-as antes; o arquivo não inclui um lance 3D em andamento.</p><div className="start-actions"><button className="button button-primary" onClick={() => window.location.reload()}>RECARREGAR CARREIRA</button><button className="button button-ghost" onClick={() => { if (!pendingSave.current) return; const url = URL.createObjectURL(new Blob([JSON.stringify(pendingSave.current)], { type: 'application/json' })); const link = document.createElement('a'); link.href = url; link.download = 'o-rei-carreira-desta-aba.json'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }}>EXPORTAR ESTA ABA</button></div></section></main>;
   if (typeof window !== "undefined" && new URLSearchParams(window.location.search).has("laboratorio")) return <MinigameLaboratory />;
   if (screen === "home") return <><Start hasCareer={Boolean(career)} cloud={Boolean(cloudSession)} onNew={() => setScreen("create")} onContinue={() => setScreen(resumeScreen)} onAccount={() => { if (cloudSession) void openAccount(cloudSession); else setScreen("account"); }} /><div className="save-tools"><label>IMPORTAR BACKUP<input type="file" accept="application/json" onChange={async(e)=>{const file=e.target.files?.[0];if(!file)return;try{importCareerBackup(localStorage,await file.text());window.location.reload()}catch(error){setToast((error as Error).message)}}}/></label>{typeof window!=="undefined"&&localStorage.getItem(PORTABLE_BACKUP_KEY)&&<button onClick={()=>{try{const raw=localStorage.getItem(PORTABLE_BACKUP_KEY);if(!raw)throw Error("Ainda não há backup anterior à sincronização.");importCareerBackup(localStorage,raw);window.location.reload()}catch(error){setToast((error as Error).message)}}}>RECUPERAR ANTES DA SINCRONIZAÇÃO</button>}{toast&&<p role="alert">{toast}</p>}</div></>;
   if (screen === "create") return <Create onBack={() => setScreen("home")} onCreate={begin} />;

@@ -5,6 +5,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { avatarPalette, defaultAvatarIdentity, parseAvatarIdentity } from '@/game/avatar';
 import { beginGesture, MAX_ADVANCE_DISTANCE, newCheckpoint, parseCheckpoint, sceneDirector, sceneModifiers, seedValue, startScene, stepSpecial, stepWithBall, type FrozenMoment, type Gesture, type MatchMomentResult, type SpecialCheckpoint } from '@/game/special3d';
+import { SaveConflictError, SAVE_KEY } from '@/game/persistence';
+import { writeCheckpointIfUnchanged } from '@/game/special3d-checkpoint-store';
 import './special3d-scene.css';
 
 type Rig = { root: THREE.Group; leftLeg: THREE.Bone; rightLeg: THREE.Bone; leftKnee: THREE.Bone; rightKnee: THREE.Bone; leftArm: THREE.Bone; rightArm: THREE.Bone; leftElbow: THREE.Bone; rightElbow: THREE.Bone; torso: THREE.Bone; head: THREE.Bone };
@@ -136,18 +138,40 @@ const CHECKPOINT_PREFIX = 'o-rei:special3d:';
 export default function Special3DScene({ context, onClose }: { context: FrozenMoment; onClose: (result?: MatchMomentResult) => void }) {
   const goalkeeper = context.role === 'keeper';
   const director = sceneDirector(context);
-  const initial = useCallback(() => { try { const raw = localStorage.getItem(CHECKPOINT_PREFIX + context.momentId); return raw ? parseCheckpoint(raw, context) : newCheckpoint(context); } catch { return newCheckpoint(context); } }, [context]);
-  const [checkpoint, setCheckpoint] = useState<SpecialCheckpoint>(initial);
+  const [initial] = useState(() => {
+    try {
+      const raw = typeof window === 'undefined' ? null : localStorage.getItem(CHECKPOINT_PREFIX + context.momentId);
+      return { raw, checkpoint: raw ? parseCheckpoint(raw, context) : newCheckpoint(context), problem: false };
+    } catch {
+      return { raw: null, checkpoint: newCheckpoint(context), problem: true };
+    }
+  });
+  const [checkpoint, setCheckpoint] = useState(initial.checkpoint);
   const state = useRef(checkpoint); const canvas = useRef<HTMLDivElement>(null); const rendererRef = useRef<THREE.WebGLRenderer | null>(null); const ballRef = useRef<THREE.Mesh | null>(null); const rigs = useRef<Rig[]>([]);
   const ballScreen = useRef<{ x: number; y: number } | null>(null); const cameraRef = useRef<THREE.PerspectiveCamera | null>(null); const dragging = useRef(false);
   const cameraYaw = useRef(0); const cameraDrag = useRef<{ startX: number; startY: number; lastX: number; moved: boolean } | null>(null);
   const [paused, setPaused] = useState(() => checkpoint.phase !== 'intro' && checkpoint.phase !== 'result'); const pausedRef = useRef(paused); const [quality, setQuality] = useState<'high' | 'low'>('high'); const [unsupported, setUnsupported] = useState(false);
   const [fps, setFps] = useState(0); const [aim, setAim] = useState(0); const [force, setForce] = useState(.9); const curve = 0; const [gesture, setGesture] = useState<{ x: number; y: number; forcePct: number; points: Array<{ x: number; y: number }> } | null>(null);
   const [message, setMessage] = useState('A câmera apresenta seu atleta. O tutorial pausa antes do primeiro gesto.');
+  const [checkpointConflict, setCheckpointConflict] = useState(initial.problem);
+  const checkpointConflictRef = useRef(initial.problem);
+  const checkpointExpected = useRef(initial.raw);
+  const checkpointQueue = useRef<Promise<boolean>>(Promise.resolve(true));
+  const closing = useRef(false);
   const [animationStatus, setAnimationStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const animationsReady = useRef(false);
-  const persist = useCallback((next: SpecialCheckpoint) => { state.current = next; setCheckpoint(next); try { localStorage.setItem(CHECKPOINT_PREFIX + context.momentId, JSON.stringify(next)); } catch { pausedRef.current = true; setPaused(true); setMessage('Não foi possível salvar a jogada. Libere espaço antes de continuar.'); } }, [context.momentId]);
-  useEffect(() => { const pause = () => { pausedRef.current = true; setPaused(true); cameraDrag.current = null; dragging.current = false; setGesture(null); try { localStorage.setItem(CHECKPOINT_PREFIX + context.momentId, JSON.stringify(state.current)); } catch { setMessage('Não foi possível salvar a jogada. Libere espaço antes de continuar.'); } }; const hidden = () => { if (document.hidden) pause(); }; document.addEventListener('visibilitychange', hidden); window.addEventListener('blur', pause); window.addEventListener('orientationchange', pause); return () => { document.removeEventListener('visibilitychange', hidden); window.removeEventListener('blur', pause); window.removeEventListener('orientationchange', pause); }; }, [context.momentId]);
+  const markCheckpointConflict = useCallback(() => { checkpointConflictRef.current = true; pausedRef.current = true; setPaused(true); setCheckpointConflict(true); }, []);
+  const saveCheckpoint = useCallback((next: SpecialCheckpoint) => {
+    const raw = JSON.stringify(next), key = CHECKPOINT_PREFIX + context.momentId;
+    checkpointQueue.current = checkpointQueue.current.then(async () => {
+      if (checkpointConflictRef.current) return false;
+      try { checkpointExpected.current = await writeCheckpointIfUnchanged(localStorage, key, raw, checkpointExpected.current, navigator.locks); return true; }
+      catch (error) { if (error instanceof SaveConflictError) markCheckpointConflict(); else { pausedRef.current = true; setPaused(true); setMessage('Não foi possível salvar a jogada. Libere espaço antes de continuar.'); } return false; }
+    });
+    return checkpointQueue.current;
+  }, [context.momentId, markCheckpointConflict]);
+  const persist = useCallback((next: SpecialCheckpoint) => { if (checkpointConflictRef.current) return; state.current = next; setCheckpoint(next); void saveCheckpoint(next); }, [saveCheckpoint]);
+  useEffect(() => { const pause = () => { pausedRef.current = true; setPaused(true); cameraDrag.current = null; dragging.current = false; setGesture(null); void saveCheckpoint(state.current); }; const hidden = () => { if (document.hidden) pause(); }; const changed = (event: StorageEvent) => { if ((event.key === CHECKPOINT_PREFIX + context.momentId && event.newValue !== checkpointExpected.current) || event.key === SAVE_KEY || event.key === null) markCheckpointConflict(); }; document.addEventListener('visibilitychange', hidden); window.addEventListener('blur', pause); window.addEventListener('orientationchange', pause); window.addEventListener('storage', changed); return () => { document.removeEventListener('visibilitychange', hidden); window.removeEventListener('blur', pause); window.removeEventListener('orientationchange', pause); window.removeEventListener('storage', changed); }; }, [context.momentId, markCheckpointConflict, saveCheckpoint]);
   useEffect(() => {
     if (!canvas.current) return;
     canvas.current.dataset.animationStatus = 'loading';
@@ -246,7 +270,7 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
     let raf = 0, last = performance.now(), accumulator = 0, frames = 0, lastFps = last, lastSave = last, prior = state.current;
     let recentFrames: SpecialCheckpoint[] = [], replayFrames: SpecialCheckpoint[] = [];
     let receiverReturnActive = false, receiverContactX = 0;
-    const saveFrame = (next: SpecialCheckpoint) => { try { localStorage.setItem(CHECKPOINT_PREFIX + context.momentId, JSON.stringify(next)); } catch { pausedRef.current = true; setPaused(true); setMessage('Não foi possível salvar a jogada. Libere espaço antes de continuar.'); } };
+    const saveFrame = (next: SpecialCheckpoint) => { void saveCheckpoint(next); };
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop); const delta = Math.min((now - last) / 1000, .1); last = now;
       if (!pausedRef.current && animationsReady.current) {
@@ -362,7 +386,7 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
     };
     raf = requestAnimationFrame(loop);
     return () => { disposed = true; cancelAnimationFrame(raf); observer.disconnect(); renderer.domElement.removeEventListener('webglcontextlost', contextLost); renderer.dispose(); renderer.domElement.remove(); scene.traverse((object) => { if (object instanceof THREE.Mesh) { object.geometry.dispose(); const materials = Array.isArray(object.material) ? object.material : [object.material]; for (const material of materials) { if (material instanceof THREE.MeshBasicMaterial && material.map) material.map.dispose(); material.dispose(); } } }); rendererRef.current = null; cameraRef.current = null; };
-  }, [context, goalkeeper, quality]);
+  }, [context, goalkeeper, quality, saveCheckpoint]);
   const take = useCallback((input: Gesture) => { if (pausedRef.current || !animationsReady.current || state.current.advanceMotion) return; const next = beginGesture(state.current, input); if (next !== state.current) { persist(next); setMessage(next.phase === 'flightSave' ? 'Mergulho iniciado. Acompanhe o cruzamento.' : 'A bola está em jogo.'); } }, [persist]);
   const advance = useCallback((destination: { x: number; z: number }) => {
     if (pausedRef.current || !animationsReady.current || state.current.advanceMotion) return;
@@ -398,10 +422,13 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
     if (!gesture) return; const dx = endX - gesture.x, dy = endY - gesture.y; const middle = gesture.points[Math.floor(gesture.points.length / 2)] ?? { x: gesture.x, y: gesture.y }; const bend = middle.x - (gesture.x + endX) / 2; dragging.current = false; setGesture(null); if (Math.hypot(dx, dy) < 25 || !cameraRef.current) return; const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(endX / rect.width * 2 - 1, 1 - endY / rect.height * 2), cameraRef.current); const phase = state.current.phase; const planeZ = phase === 'pass' ? director.receiverZ : phase === 'keeperDistribution' ? -19 : phase === 'keeperRead' ? -46.7 : -48; const target = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -planeZ), new THREE.Vector3()); if (!target) return; take({ x: Math.max(-5, Math.min(5, goalkeeper ? -target.x : target.x)), force: Math.min(1, Math.hypot(dx, dy) / (rect.height * .45)), curve: Math.max(-1, Math.min(1, bend / rect.width * 7)) });
   };
   const start = () => { if (animationStatus !== 'ready') return; pausedRef.current = false; setPaused(false); persist(startScene(state.current)); setMessage(goalkeeper ? 'Comece na bola e distribua ao companheiro. Depois observe o cruzamento e encaixe.' : director.template === 'cross-header' ? 'Acompanhe o cruzamento. Quando chegar à sua cabeça, escolha o canto.' : director.template === 'shot-block' ? 'Chute pela abertura entre o bloqueador e o goleiro.' : director.template === 'triangulation' ? 'Toque para o companheiro, receba a tabela e finalize.' : 'Comece na bola e arraste até o companheiro. Depois finalize.'); };
-  const exit = () => {
-    try { localStorage.setItem(CHECKPOINT_PREFIX + context.momentId, JSON.stringify(state.current)); }
-    catch { pausedRef.current = true; setPaused(true); setMessage('Não foi possível salvar a jogada. Libere espaço antes de sair.'); return; }
-    onClose(state.current.phase === 'result' ? state.current.result : undefined);
+  const exit = async () => {
+    if (closing.current) return;
+    closing.current = true;
+    pausedRef.current = true;
+    const snapshot = state.current;
+    if (!await saveCheckpoint(snapshot)) { closing.current = false; return; }
+    onClose(snapshot.phase === 'result' ? snapshot.result : undefined);
   };
   const pauseScene = useCallback(() => { pausedRef.current = true; setPaused(true); dragging.current = false; cameraDrag.current = null; setGesture(null); persist(state.current); }, [persist]);
   useEffect(() => { const onKey = (event: KeyboardEvent) => { if ((event.key === 'm' || event.key === 'M') && ['pass', 'shot'].includes(state.current.phase)) { event.preventDefault(); advance({ x: state.current.ball.x + THREE.MathUtils.clamp(aim / 4, -1, 1), z: state.current.ball.z - 1 }); } if (event.key === 'Escape') pauseScene(); if (event.key === 'ArrowLeft') setAim((value) => Math.max(-4, value - .4)); if (event.key === 'ArrowRight') setAim((value) => Math.min(4, value + .4)); if (event.key === 'ArrowUp') setForce((value) => Math.min(1, value + .05)); if (event.key === 'ArrowDown') setForce((value) => Math.max(.2, value - .05)); if (event.key === ' ' && !pausedRef.current && ['pass', 'shot', 'header', 'keeperDistribution', 'keeperRead'].includes(state.current.phase)) { event.preventDefault(); take({ x: aim, force, curve }); } }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [aim, force, curve, take, advance, pauseScene]);
@@ -413,6 +440,16 @@ export default function Special3DScene({ context, onClose }: { context: FrozenMo
     : ['header', 'flightHeader'].includes(checkpoint.phase) ? 'Cabeceie o cruzamento' : ['shot', 'flightShot'].includes(checkpoint.phase) ? director.template === 'shot-block' ? 'Supere o bloqueio e finalize' : 'Finalize a jogada' : checkpoint.phase === 'flightReturn' ? 'Receba a tabela' : 'Encontre o companheiro';
   const actionLabel = checkpoint.phase === 'keeperDistribution' ? 'REPOR' : checkpoint.phase === 'keeperRead' ? 'MERGULHAR' : checkpoint.phase === 'pass' ? 'PASSAR' : checkpoint.phase === 'header' ? 'CABECEAR' : 'CHUTAR';
   const phaseLabel = checkpoint.phase === 'result' || checkpoint.phase === 'replay' ? labels[checkpoint.result?.outcome ?? 'short'] : checkpoint.phase === 'keeperDistribution' ? 'REPOSIÇÃO' : checkpoint.phase === 'keeperRead' ? 'ENCAIXE' : checkpoint.phase === 'shot' ? 'CHUTE' : checkpoint.phase === 'header' ? 'CABECEIO' : checkpoint.phase === 'pass' ? 'PASSE' : checkpoint.phase === 'flightReturn' ? 'TABELA' : checkpoint.phase === 'flightCross' ? 'CRUZAMENTO' : 'MOMENTO ESPECIAL';
+  if (checkpointConflict) return (
+    <div className="special3d-overlay" role="alertdialog" aria-modal="true" aria-labelledby="special3d-save-conflict">
+      <section className="special3d-shell special3d-result">
+        <h2 id="special3d-save-conflict">O lance 3D foi pausado.</h2>
+        <p>{initial.problem ? 'Não foi possível abrir o lance salvo.' : 'O save mudou em outra aba.'} Recarregue para abrir a carreira salva ou volte à carreira para recuperar um backup.</p>
+        <button type="button" onClick={() => window.location.reload()}>Recarregar carreira</button>
+        <button type="button" onClick={() => onClose()}>Voltar à carreira</button>
+      </section>
+    </div>
+  );
   return <div className="special3d-overlay" role="dialog" aria-modal="true" aria-label="Prova técnica de momento especial 3D"><section className="special3d-shell">
     <header><div><small>{isTrainingProof ? 'O REI · PROVA TÉCNICA 3D' : context.momentId.startsWith('debut:') ? 'O REI · ESTREIA 3D' : 'O REI · MOMENTO DA CARREIRA 3D'}</small><h2>{context.avatar.name} · camisa {context.avatar.number}</h2><p>{context.minute}&apos; · Seu time {context.homeGoals + (checkpoint.result?.scoreDelta.home ?? 0)} × {context.awayGoals + (checkpoint.result?.scoreDelta.away ?? 0)} Rival · {['result', 'replay'].includes(checkpoint.phase) ? 'Lance encerrado' : instruction}</p></div><button onClick={exit} aria-label="Sair e manter checkpoint">Sair e salvar ×</button></header>
     <div className="special3d-stage" ref={canvas} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={pauseScene}>

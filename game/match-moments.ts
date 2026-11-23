@@ -38,6 +38,8 @@ export interface MatchMomentResult {
   scorerId?: string;
   assisterId?: string;
   completedAt: string;
+  /** Exact physical input retained for safe duplicate handling; absent in older saves. */
+  physicalResult?: import('./special3d').MatchMomentResult;
 }
 export interface MomentInput {
   fixture: Fixture;

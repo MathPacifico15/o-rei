@@ -4,7 +4,7 @@ import { competitionRuleFor, qualifiesForWorldCup, worldCupEligibilityFor, world
 import { campaignEntries, computeOvr, cupEligible, superMundialEligibleClubs } from './engine';
 import {
   advanceCalendarToDate, createCalendar, createClubStint, createCompetitionEdition,
-  createSeason, effectiveMatchStrength, leagueTableFromEdition, participationForRole, resolveCalendarFixture, scheduleWorldGroupStage,
+  createSeason, effectiveMatchStrength, leagueTableFromEdition, participationForRole, resolveCalendarFixture, scheduleWorldGroupStage, totalMatchGoals,
   type CalendarState, type ClubStint, type CompetitionEdition, type Fixture,
 } from './calendar-fixtures';
 import {
@@ -370,6 +370,16 @@ export function nextCalendarDate(dated: DatedSeasonState): string {
   return target > dated.calendar.season.endDate ? dated.calendar.season.endDate : target;
 }
 
+/** COP-01: no more than seven national-team moments in this edition. */
+export function worldCupMomentAvailable(dated: DatedSeasonState, edition: CompetitionEdition, phase: string): boolean {
+  if (edition.competitionId !== 'wc') return true;
+  const fixtureIds = new Set(edition.fixtures.map((fixture) => fixture.id));
+  const used = new Set((dated.momentResults ?? []).filter((result) => fixtureIds.has(result.fixtureId)).map((result) => result.fixtureId)).size;
+  // In the 48-team format a finalist can play eight matches. Keep one of
+  // the seven slots for the final without predetermining qualification.
+  return used < (phase === 'final' ? 7 : 6);
+}
+
 export function advanceCareerCalendar(state: CareerState, commandId: string): { state: CareerState; pendingFixture?: Fixture; pendingEvent?: CareerEvent; pendingFamilyPlanId?: string; finished: boolean; delayMs: number } {
   const dated = state.datedSeason ?? startCareerCalendar(state);
   if (dated.processedCommandIds.includes(commandId)) return { state, finished: false, delayMs: 0 };
@@ -402,7 +412,12 @@ export function advanceCareerCalendar(state: CareerState, commandId: string): { 
     fixtureAppearances[fixture.id] = { clubId: playerSide, played, role: state.contract.role,
       expectedMinutes: state.contract.expectedMinutes, injured: state.player.injuries > 0 };
     if (!played) return false;
-    if (edition.competitionId === 'wc' || edition.competitionId === 'cwc') return true;
+    if (edition.competitionId === 'wc') {
+      const available = worldCupMomentAvailable(dated, edition, fixture.phase);
+      if (!available && fixture.phase === 'final') simulatedDecisions.push(fixture.id);
+      return available;
+    }
+    if (edition.competitionId === 'cwc') return true;
     const isFinal = fixture.phase === 'final';
     const competition = competitions.find((item) => item.id === edition.competitionId);
     const opponentId = fixture.homeId === state.player.clubId ? fixture.awayId : fixture.homeId;
@@ -424,7 +439,7 @@ export function advanceCareerCalendar(state: CareerState, commandId: string): { 
   const stepped = advanceCalendarToDate(dated.calendar, target, strengthMap(state), playable);
   let nextDated: DatedSeasonState = { ...dated, calendar: stepped.calendar, fixtureAppearances,
     simulatedDecisions: [...new Set([...(dated.simulatedDecisions ?? []), ...simulatedDecisions])],
-    processedCommandIds: [...dated.processedCommandIds, commandId].slice(-128) };
+    processedCommandIds: [...dated.processedCommandIds, commandId] };
   if (stepped.pendingFixture) {
     const month = stepped.pendingFixture.date.slice(0, 7);
     const eventPlan = nextDated.eventPlan.map((item) => item.date.slice(0, 7) === month && !item.shown
@@ -451,8 +466,9 @@ export function advanceCareerCalendar(state: CareerState, commandId: string): { 
       && (fixture.homeId === state.player.clubId || fixture.awayId === state.player.clubId));
   const matchActions: MonthlyAction[] = playerFixtures.map((fixture) => {
     const homePlayer = fixture.homeId === state.player.clubId;
-    const scored = homePlayer ? fixture.score!.home : fixture.score!.away;
-    const conceded = homePlayer ? fixture.score!.away : fixture.score!.home;
+    const goals = totalMatchGoals(fixture.score!);
+    const scored = homePlayer ? goals.home : goals.away;
+    const conceded = homePlayer ? goals.away : goals.home;
     return { id: `match:${fixture.id}`, date: fixture.date, kind: 'fixture' as const, fatigueDelta: 3,
       happinessDelta: scored > conceded ? 1 : scored < conceded ? -1 : 0 };
   });
@@ -539,7 +555,12 @@ export function resolveCalendarCareerEvent(state: CareerState, eventId: string, 
 /** A playable final is the only way to resolve a marked requiresPlayable fixture. */
 export function resolveCareerCalendarFinal(state: CareerState, fixtureId: string, won: boolean, gameId = 'normal-minigame'): CareerState {
   const dated = state.datedSeason;
-  if (!dated || dated.pendingFixtureId !== fixtureId) throw new Error('Final jogável não está pendente');
+  if (!dated || dated.pendingFixtureId !== fixtureId) {
+    const previous = dated?.momentResults?.find((item) => item.fixtureId === fixtureId);
+    if (previous && previous.won === won && previous.gameId === gameId) return state;
+    if (previous) throw new Error('Partida já concluída com outro resultado');
+    throw new Error('Final jogável não está pendente');
+  }
   const edition = dated.calendar.editions.find((item) => item.fixtures.some((fixture) => fixture.id === fixtureId));
   const fixture = edition?.fixtures.find((item) => item.id === fixtureId);
   if (!edition || !fixture) throw new Error('Final inexistente');
@@ -556,6 +577,19 @@ export function resolveCareerCalendarFinal(state: CareerState, fixtureId: string
 export function resolveCareerCalendarSpecialFinal(state: CareerState, result: Special3DResult): CareerState {
   const dated = state.datedSeason;
   const moment = dated?.pendingMoment;
+  if (dated && (!moment || dated.pendingFixtureId !== result.fixtureId)) {
+    const previous = dated.momentResults?.find((item) => item.fixtureId === result.fixtureId);
+    const original = previous?.physicalResult;
+    const same = original && result && original.version === result.version && original.momentId === result.momentId
+      && original.fixtureId === result.fixtureId && original.attemptsUsed === result.attemptsUsed
+      && original.outcome === result.outcome && original.completedAt === result.completedAt
+      && original.scorerId === result.scorerId && original.assisterId === result.assisterId
+      && original.scoreDelta?.home === result.scoreDelta?.home && original.scoreDelta?.away === result.scoreDelta?.away
+      && Array.isArray(result.actionResults) && original.actionResults.length === result.actionResults.length
+      && original.actionResults.every((action, index) => action === result.actionResults[index]);
+    if (same) return state;
+    if (previous) throw new Error('Partida já concluída com outro resultado ou sem prova original');
+  }
   if (!dated || !moment || moment.mode !== 'special3d' || dated.pendingFixtureId !== result.fixtureId
     || moment.id !== result.momentId) throw new Error('Cena 3D não corresponde à partida pendente');
   const edition = dated.calendar.editions.find((item) => item.id === moment.editionId);
@@ -566,16 +600,17 @@ export function resolveCareerCalendarSpecialFinal(state: CareerState, result: Sp
   const validOutcome = keeper ? ['keeperCatch', 'keeperMiss', 'intercepted', 'short']
     : ['goal', 'saved', 'blocked', 'post', 'wide', 'intercepted', 'short'];
   if (result.version !== 1 || !validOutcome.includes(result.outcome) || !Number.isInteger(result.attemptsUsed)
-    || result.attemptsUsed < 1 || result.attemptsUsed > 2 || !Array.isArray(result.actionResults)
+    || result.attemptsUsed < 1 || result.attemptsUsed > 2 || !Array.isArray(result.actionResults) || result.actionResults.length < 1 || result.actionResults.length > 6
+    || result.actionResults.some((action) => !['received', 'returned', 'intercepted', 'goal', 'saved', 'blocked', 'post', 'wide', 'short', 'keeperCatch', 'keeperMiss'].includes(action))
     || result.actionResults.at(-1) !== result.outcome || result.completedAt !== `${fixture.date}T23:59:00.000Z`
-    || result.scoreDelta.home !== (won && !keeper ? 1 : 0) || result.scoreDelta.away !== 0
+    || result.scoreDelta?.home !== (won && !keeper ? 1 : 0) || result.scoreDelta?.away !== 0
     || (result.scorerId !== undefined && (keeper || !won || result.scorerId !== state.player.id))
     || result.assisterId !== undefined) throw new Error('Resultado físico 3D inválido');
   const resolved = resolveMatchMoment(moment, { won, gameId: `special3d:${result.outcome}`, attemptsUsed: result.attemptsUsed },
     { fixture, edition, strengths: strengthMap(state) });
   const calendar = resolveCalendarFixture(dated.calendar, edition.id, fixture.id, resolved.fixtureScore, fixture.date);
   return { ...state, datedSeason: { ...dated, calendar, pendingFixtureId: undefined, pendingMoment: undefined,
-    momentResults: [...(dated.momentResults ?? []), resolved.result] } };
+    momentResults: [...(dated.momentResults ?? []), { ...resolved.result, physicalResult: structuredClone(result) }] } };
 }
 
 export function calendarLeagueTables(dated: DatedSeasonState): Record<string, LeagueTable> {
@@ -604,8 +639,9 @@ export function calendarPlayerPerformance(dated: DatedSeasonState, state: Career
       continue;
     }
     playerGames++;
-    const ownGoals = fixture.homeId === stint.clubId ? fixture.score!.home : fixture.score!.away;
-    const conceded = fixture.homeId === stint.clubId ? fixture.score!.away : fixture.score!.home;
+    const goals = totalMatchGoals(fixture.score!);
+    const ownGoals = fixture.homeId === stint.clubId ? goals.home : goals.away;
+    const conceded = fixture.homeId === stint.clubId ? goals.away : goals.home;
     if (state.player.position === 'GOL') {
       if (conceded === 0) playerCleanSheets++;
       playerSaves += 1 + domainSeed(state.seed, seasonId, 'player-saves', fixture.id, 0) % 6;
@@ -636,8 +672,9 @@ export function calendarCampaigns(dated: DatedSeasonState, clubId: string): Camp
       && (fixture.homeId === stint.clubId || fixture.awayId === stint.clubId))
       .map((fixture) => {
         const opponentId = fixture.homeId === stint.clubId ? fixture.awayId : fixture.homeId;
-        const own = fixture.homeId === stint.clubId ? fixture.score?.home : fixture.score?.away;
-        const opposing = fixture.homeId === stint.clubId ? fixture.score?.away : fixture.score?.home;
+        const goals = fixture.score && totalMatchGoals(fixture.score);
+        const own = fixture.homeId === stint.clubId ? goals?.home : goals?.away;
+        const opposing = fixture.homeId === stint.clubId ? goals?.away : goals?.home;
         const advanced = fixture.status === 'complete' && edition.eliminated[stint.clubId]?.fixtureId !== fixture.id;
         return { phase: fixture.phase, opponentId, opponentName: clubs.find((club) => club.id === opponentId)?.name ?? opponentId,
           result: fixture.status === 'scheduled' ? 'pending' as const : advanced ? 'won' as const : 'lost' as const,
@@ -672,8 +709,9 @@ function worldCampaignFromEdition(edition: CompetitionEdition, teamId: string, j
       const opponentId = fixture.homeId === teamId ? fixture.awayId : fixture.homeId;
       const opponentName = clubs.find((club) => club.id === opponentId)?.name
         ?? countries.find((country) => `national-${country.code}` === opponentId)?.name ?? opponentId;
-      const own = fixture.homeId === teamId ? fixture.score?.home : fixture.score?.away;
-      const opposing = fixture.homeId === teamId ? fixture.score?.away : fixture.score?.home;
+      const goals = fixture.score && totalMatchGoals(fixture.score);
+      const own = fixture.homeId === teamId ? goals?.home : goals?.away;
+      const opposing = fixture.homeId === teamId ? goals?.away : goals?.home;
       const knockout = fixture.decisive;
       const result = fixture.status === 'scheduled' ? 'pending' as const
         : knockout ? edition.eliminated[teamId]?.fixtureId === fixture.id ? 'lost' as const : 'won' as const

@@ -5,7 +5,7 @@ const vite = await createServer({ root: process.cwd(), configFile: false, server
 try {
   const { clubs, competitions } = await vite.ssrLoadModule('/game/catalog.ts');
   const { baseAttributes, computeOvr, simulateSeason } = await vite.ssrLoadModule('/game/engine.ts');
-  const { enterDatedSeason, advanceCareerCalendar, resolveCalendarCareerEvent, resolveCareerCalendarFinal, resolveCareerCalendarSpecialFinal,
+  const { enterDatedSeason, advanceCareerCalendar, worldCupMomentAvailable, resolveCalendarCareerEvent, resolveCareerCalendarFinal, resolveCareerCalendarSpecialFinal,
     calendarCampaigns, calendarLeagueTables, calendarPlayerPerformance, calendarNationalCampaign,
     calendarNationalPerformance } = await vite.ssrLoadModule('/game/calendar-career.ts');
   const { ensureSocialLife } = await vite.ssrLoadModule('/game/social-life.ts');
@@ -40,6 +40,16 @@ try {
     assert.equal(initial.fixtures.some((fixture) => fixture.phase === 'final'), false,
       `${competitionId}: future finalist is not determined at season start`);
     assert.equal(initial.winnerId, undefined);
+    if (competitionId === 'wc') {
+      const sampleResults = initial.fixtures.slice(0, 7).map((fixture) => ({ fixtureId: fixture.id }));
+      const withUsed = (count) => ({ ...state.datedSeason, momentResults: sampleResults.slice(0, count) });
+      assert.equal(worldCupMomentAvailable(withUsed(5), initial, 'semifinal'), true, 'sixth opportunity can be played before the final');
+      assert.equal(worldCupMomentAvailable(withUsed(6), initial, 'semifinal'), false, 'seventh slot is reserved for a possible final');
+      assert.equal(worldCupMomentAvailable(withUsed(6), initial, 'final'), true, 'the final can use the seventh slot');
+      assert.equal(worldCupMomentAvailable(withUsed(7), initial, 'final'), false, 'legacy seven-moment save cannot create an eighth');
+      assert.equal(worldCupMomentAvailable({ ...withUsed(6), momentResults: [...sampleResults.slice(0, 6), sampleResults[0], { fixtureId: 'another-edition' }] }, initial, 'final'), true, 'duplicates and another edition cannot consume a slot');
+      assert.equal(worldCupMomentAvailable(withUsed(7), { ...initial, competitionId: 'cwc' }, 'semifinal'), true, 'existing Super Mundial behavior remains unchanged');
+    }
     let finished = false, decisions = 0;
     for (let step = 0; step < 60 && !finished; step++) {
       const next = advanceCareerCalendar(state, `${competitionId}:advance:${step}`);
@@ -76,6 +86,12 @@ try {
     assert.equal(edition.fixtures.filter((fixture) => fixture.status === 'complete').length,
       competitionId === 'wc' ? 103 : 63);
     assert.ok(decisions >= 1, `${competitionId}: at least one playable player match`);
+    if (competitionId === 'wc') {
+      assert.ok(decisions <= 7, 'World Cup has at most seven playable moments');
+      const elimination = edition.eliminated['national-BR'];
+      assert.ok(elimination, 'the seeded World Cup includes an eliminated Brazilian team');
+      assert.equal(edition.fixtures.filter((fixture) => (fixture.homeId === 'national-BR' || fixture.awayId === 'national-BR') && fixture.date > elimination.date).length, 0, 'eliminated team receives no future fixture');
+    }
     const clubCampaigns = calendarCampaigns(dated, state.player.clubId);
     const nationalCampaign = calendarNationalCampaign(dated, state);
     const nationalTeamCampaign = calendarNationalPerformance(dated, state);

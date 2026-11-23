@@ -7,6 +7,10 @@ import type { ContractRole, LeagueTable, LeagueTableEntry } from "./types";
 export type EditionFormat = "league" | "knockout" | "external";
 export type TiePolicy = "extraTimeAndPenalties" | "penalties";
 export type FixtureScore = { home: number; away: number; aggregate?: { home: number; away: number }; extraTime?: { home: number; away: number }; penalties?: { home: number; away: number } };
+/** Match goals include extra time, but never shootout kicks or other legs. */
+export function totalMatchGoals(score: FixtureScore): { home: number; away: number } {
+  return { home: score.home + (score.extraTime?.home ?? 0), away: score.away + (score.extraTime?.away ?? 0) };
+}
 export interface Season { id: string; startDate: string; endDate: string; competitionSeason: "calendar" | "european" }
 export interface ClubStint { id: string; clubId: string; contractId: string; start: string; end?: string }
 export interface Fixture {

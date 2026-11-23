@@ -40,6 +40,16 @@ try {
       highestOvr: computeOvr(player), clubDynamics: {}, clubHonors: {}, campaignQualifications: {},
       competitionWinners: {}, campaignMiniGames: {}, recentEventIds: [], recentCardIds: [], recentMiniGameIds: [] };
   };
+  {
+    const initial = enterDatedSeason(makeState(clubs[0].id, 711));
+    const ids = Array.from({ length: 128 }, (_, index) => `previous:${index}`);
+    const longSeason = { ...initial, datedSeason: { ...initial.datedSeason, processedCommandIds: ids } };
+    const advanced = advanceCareerCalendar(longSeason, 'advance:129');
+    assert.equal(advanced.state.datedSeason.processedCommandIds.length, 129, 'processed command history is never silently truncated');
+    assert.equal(advanced.state.datedSeason.processedCommandIds[0], ids[0]);
+    assert.strictEqual(advanceCareerCalendar(advanced.state, 'advance:129').state, advanced.state, 'replayed command remains idempotent');
+    assert.equal(decodeSave(JSON.stringify({ version: 8, career: advanced.state })).career.datedSeason.processedCommandIds.length, 129);
+  }
   const run = (clubId, seed, winFinal, verifySave = true) => {
     let state = enterDatedSeason(makeState(clubId, seed));
     assert.ok(state.datedSeason?.calendar.editions.length, 'editions initialized');
@@ -65,8 +75,12 @@ try {
         assert.equal(result.finalScore.away, playedFixture.score.away);
         assert.equal(result.playerStats.goals <= result.scoreDelta.home + result.scoreDelta.away, true);
         assert.equal(decodeSave(JSON.stringify({ version: 8, career: state })).career.datedSeason.momentResults.at(-1).momentId, result.momentId);
-        assert.throws(() => resolveCareerCalendarFinal(state, next.pendingFixture.id, winFinal), /pendente/,
-          'double completion cannot award again');
+        if (result.gameId === 'normal-minigame') {
+          assert.strictEqual(resolveCareerCalendarFinal(state, next.pendingFixture.id, winFinal), state, 'identical completion is idempotent');
+          assert.throws(() => resolveCareerCalendarFinal(state, next.pendingFixture.id, !winFinal), /outro resultado/, 'conflicting completion is rejected');
+          const restored = decodeSave(JSON.stringify({ version: 8, career: state })).career;
+          assert.strictEqual(resolveCareerCalendarFinal(restored, next.pendingFixture.id, winFinal), restored, 'normal completion remains idempotent after reload');
+        } else assert.throws(() => resolveCareerCalendarFinal(state, next.pendingFixture.id, winFinal), /outro resultado/, '3D outcome cannot be replaced by a normal minigame');
       }
       if (next.pendingEvent) state = resolveCalendarCareerEvent(state, next.pendingEvent.id, 0, answerFor(state, next.pendingEvent.id));
       finished = next.finished;
@@ -251,6 +265,20 @@ try {
       qualification: { status: 'confirmed', source: 'final elegível' } });
     const awayFixture = { ...editionBase.fixtures[0], homeId: river.id, awayId: flamengo.id };
     const edition = { ...editionBase, fixtures: [awayFixture] };
+    if (position === 'GOL') {
+      const extraFixture = { ...awayFixture, status: 'complete', score: { home: 0, away: 0, extraTime: { home: 1, away: 0 } } };
+      const extraEdition = { ...edition, fixtures: [extraFixture], status: 'complete', winnerId: river.id,
+        eliminated: { [flamengo.id]: { fixtureId: extraFixture.id, date: extraFixture.date } } };
+      const extraDated = { ...special.datedSeason, calendar: { ...special.datedSeason.calendar, editions: [extraEdition] },
+        fixtureAppearances: { [extraFixture.id]: { clubId: flamengo.id, played: true, role: 'titular', expectedMinutes: 72, injured: false } } };
+      assert.equal(calendarPlayerPerformance(extraDated, special).playerCleanSheets, 0, 'goal conceded in extra time prevents a clean sheet');
+      const extraMatch = calendarCampaigns(extraDated, flamengo.id)[0].matches[0];
+      assert.equal(extraMatch.playerGoals, 0); assert.equal(extraMatch.opponentGoals, 1);
+      assert.equal(extraMatch.result, 'lost', 'campaign result and final match score agree');
+      const shootout = { ...extraFixture, score: { home: 0, away: 0, extraTime: { home: 0, away: 0 }, penalties: { home: 5, away: 4 } } };
+      const penaltyDated = { ...extraDated, calendar: { ...extraDated.calendar, editions: [{ ...extraEdition, fixtures: [shootout] }] } };
+      assert.equal(calendarPlayerPerformance(penaltyDated, special).playerCleanSheets, 1, 'shootout kicks do not count as goals conceded');
+    }
     const careerScenes = new Set();
     for (const competitionId of ['copa-br', 'lib', 'ucl', 'wc', 'cwc']) for (const phase of ['semifinal', 'final']) for (const role of ['ATA', 'MEI', 'GOL']) {
       const clubSide = competitionId === 'wc' ? 'national-BR' : flamengo.id;
@@ -294,9 +322,16 @@ try {
     assert.equal(result.playerStats.saves, position === 'GOL' ? 1 : 0);
     assert.equal(fixture.score.home, result.finalScore.home);
     assert.equal(fixture.score.away, result.finalScore.away);
-    assert.throws(() => resolveCareerCalendarSpecialFinal(settled, sceneResult), /pendente/);
+    assert.strictEqual(resolveCareerCalendarSpecialFinal(settled, sceneResult), settled, 'replaying the identical physical result does not award again');
+    assert.throws(() => resolveCareerCalendarSpecialFinal(settled, { ...sceneResult, attemptsUsed: 2 }), /outro resultado/, 'different physical input is rejected');
+    assert.throws(() => resolveCareerCalendarSpecialFinal(settled, { ...sceneResult, actionResults: ['received', outcome] }), /outro resultado/, 'different physical action history is rejected');
     const reloadedSettled = decodeSave(JSON.stringify({ version: 8, career: settled })).career;
     assert.equal(reloadedSettled.datedSeason.momentResults.filter((item) => item.fixtureId === awayFixture.id).length, 1);
+    assert.strictEqual(resolveCareerCalendarSpecialFinal(reloadedSettled, sceneResult), reloadedSettled, 'same physical result remains idempotent after reload');
+    const legacyResult = { ...result }; delete legacyResult.physicalResult;
+    const legacySettled = { ...settled, datedSeason: { ...settled.datedSeason, momentResults: [legacyResult] } };
+    assert.equal(decodeSave(JSON.stringify({ version: 8, career: legacySettled })).career.datedSeason.momentResults[0].physicalResult, undefined, 'historical results remain readable');
+    assert.throws(() => resolveCareerCalendarSpecialFinal(legacySettled, sceneResult), /sem prova original/, 'old results are not replayed without their physical input');
   }
   console.log('Calendar career integration passed:', { first, second, european, championSeed, transfer: 'Flamengo → Boca in July' });
 } finally { await vite.close(); }

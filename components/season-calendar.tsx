@@ -11,6 +11,8 @@ export interface SeasonCalendarFixture {
   status: "scheduled" | "played" | "postponed" | "cancelled";
   homeGoals?: number;
   awayGoals?: number;
+  homePenalties?: number;
+  awayPenalties?: number;
   isHome?: boolean;
 }
 
@@ -98,7 +100,9 @@ function fixtureLabel(fixture: SeasonCalendarFixture): string {
   if (fixture.status === "cancelled") return "Cancelado";
   if (fixture.status === "scheduled") return "Agendado";
   if (typeof fixture.homeGoals === "number" && typeof fixture.awayGoals === "number") {
-    return `${fixture.homeGoals}–${fixture.awayGoals}`;
+    const shootout = typeof fixture.homePenalties === 'number' && typeof fixture.awayPenalties === 'number'
+      ? ` · pênaltis ${fixture.homePenalties}–${fixture.awayPenalties}` : '';
+    return `${fixture.homeGoals}–${fixture.awayGoals}${shootout}`;
   }
   return "Jogado";
 }
