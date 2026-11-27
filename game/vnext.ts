@@ -67,7 +67,10 @@ export function migrateLegacyCareer(career: CareerState, flow?: CareerFlow, sour
   const careerId = `career:${hash(`${career.seed}|${career.player.id}|${career.originCountry}`)}`;
   const legacyFinal = flow?.lastResult?.cupFinal;
   const pendingId = legacyFinal ? legacyFinal.decisionId ?? `legacy-final:${career.season}:${legacyFinal.competitionId}:${legacyFinal.campaignMatchIndex ?? 0}` : undefined;
-  const pendingFinal = pendingId && flow?.activeGame
+  // A dated fixture is also represented in the legacy UI's lastResult and
+  // activeGame. Preserve that flow in legacy, but migrate its decision once.
+  const sameDatedDecision = !!dated?.pendingMoment && dated.pendingFixtureId === pendingId;
+  const pendingFinal = pendingId && flow?.activeGame && !sameDatedDecision
     ? [{ id: pendingId, date: `${activeYear}-12-31`, seed: domainSeed(career.seed, seasonId, 'moment', pendingId, 0), status: 'pending' as const, legacyUnknown: true }]
     : [];
   const editions = dated?.calendar.editions.map((edition) => ({ id: edition.id, competitionId: edition.competitionId,

@@ -83,6 +83,11 @@ try {
   assert.equal(datedCheckpoint.date, live.datedSeason.calendar.currentDate);
   assert.equal(datedCheckpoint.phase, 'decision');
   assert.equal(persistence.decodeVNext(persistence.encodeVNext(datedCheckpoint)).matchMoments[0].id, datedMoment.id);
+  const datedFlow = { ...flow, lastResult: { ...flow.lastResult, cupFinal: { ...flow.lastResult.cupFinal, decisionId: datedMoment.fixtureId } } };
+  const datedWithFlow = vnext.migrateLegacyCareer(live, datedFlow, 8);
+  assert.equal(datedWithFlow.matchMoments.length, 1, 'a pending dated match and the UI flow are one decision');
+  assert.equal(datedWithFlow.matchMoments[0].id, datedMoment.id);
+  assert.equal(persistence.decodeVNext(persistence.encodeVNext(datedWithFlow)).legacy.flow.activeGame.id, 'timing', 'migration retains the active minigame');
   assert.throws(() => vnext.reduceCareerVNext(datedCheckpoint, { type: 'ADVANCE_TO_NEXT_EVENT', commandId: 'skip-dated-fixture', nextDate: '2029-01-01' }), /pendente/i);
   assert.throws(() => vnext.reduceCareerVNext(pending, { type: 'ADVANCE_TO_NEXT_EVENT', commandId: 'advance', nextDate: '2029-01-01' }), /pendente/i);
   const withEvent = { ...pending, matchMoments: [], eventQueue: [{ id: 'event:1', templateId: 'example', date: '2028-01-01', seed: 1, status: 'pending', choices: [{ id: 'a', walletDelta: -10 }] }] };
@@ -135,6 +140,26 @@ try {
   assert.equal(persistence.readVNext(adapter).source, 'backup');
   assert.equal(storage.get(persistence.VNEXT_SAVE_KEY), 'broken');
   assert.ok(persistence.exportSaveDiagnostic(adapter).includes('broken'));
+  const protectedBackup = storage.get(persistence.VNEXT_BACKUP_KEY);
+  assert.throws(() => persistence.dispatchVNext(adapter, { type: 'PAY_MONTH', commandId: 'after-corruption', monthId: '2028-06' }), /incompatível|danificado/);
+  assert.equal(storage.get(persistence.VNEXT_SAVE_KEY), 'broken', 'commands never silently replace a corrupt vNext primary');
+  assert.equal(storage.get(persistence.VNEXT_BACKUP_KEY), protectedBackup, 'recovery backup stays intact');
+  const largeState = vnext.migrateLegacyCareer({ ...career, saveVersion: 8, currentCompetition: 'Liga '.repeat(25_000) });
+  const largeMap = new Map();
+  const largeStorage = { getItem: (key) => largeMap.get(key) ?? null, setItem: (key, value) => largeMap.set(key, value) };
+  persistence.writeVNext(largeStorage, largeState);
+  const advancedLarge = vnext.reduceCareerVNext(largeState, { type: 'PAY_MONTH', commandId: 'large-pay', monthId: '2028-01' });
+  persistence.writeVNext(largeStorage, advancedLarge);
+  assert.match(largeMap.get(persistence.VNEXT_BACKUP_KEY), /^o-rei-backup:gzip:1:/, 'large vNext backup is compressed');
+  assert.equal(persistence.decodeVNext(largeMap.get(persistence.VNEXT_BACKUP_KEY)).wallet, largeState.wallet);
+  largeMap.set(persistence.VNEXT_SAVE_KEY, 'broken');
+  assert.equal(persistence.readVNext(largeStorage).career.wallet, largeState.wallet, 'compressed backup recovers the previous state');
+  const oldPrimary = persistence.encodeVNext(clean);
+  const quotaMap = new Map([[persistence.VNEXT_SAVE_KEY, oldPrimary], [persistence.VNEXT_BACKUP_KEY, 'previous backup']]);
+  const quotaStorage = { getItem: (key) => quotaMap.get(key) ?? null, setItem: () => { throw new Error('QuotaExceededError'); } };
+  assert.throws(() => persistence.writeVNext(quotaStorage, second), /QuotaExceededError/);
+  assert.equal(quotaMap.get(persistence.VNEXT_SAVE_KEY), oldPrimary, 'quota failure preserves the primary save');
+  assert.equal(quotaMap.get(persistence.VNEXT_BACKUP_KEY), 'previous backup', 'quota failure preserves the backup');
   assert.throws(() => vnext.assertCareerVNext({ ...clean, trophies: [{ id: 'a', editionId: 'same', winnerId: 'club:a' }, { id: 'b', editionId: 'same', winnerId: 'club:b' }] }), /dois campeões/);
   console.log('VNext foundation: migration, pending final, seed isolation, idempotency, ledger, checksum, backup and diagnostic passed.');
 } finally { await server.close(); }

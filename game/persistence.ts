@@ -331,7 +331,7 @@ function checksum(data: string): string {
   return (value >>> 0).toString(16).padStart(8, '0');
 }
 export function decodeVNext(raw: string): CareerVNext {
-  const envelope: unknown = JSON.parse(raw);
+  const envelope: unknown = JSON.parse(backupPayload(raw));
   if (!envelope || typeof envelope !== 'object') throw new Error('Envelope vNext inválido');
   const fields = envelope as { version?: number; career?: unknown; checksum?: string };
   if (fields.version !== 9 || !fields.career || typeof fields.checksum !== 'string') throw new Error('Versão vNext incompatível');
@@ -365,8 +365,11 @@ export function writeVNext(storage: Pick<Storage, 'getItem' | 'setItem'>, career
   const next = encodeVNext(career);
   const old = storage.getItem(VNEXT_SAVE_KEY);
   if (old && old !== next) {
-    try { decodeVNext(old); storage.setItem(VNEXT_BACKUP_KEY, old); }
-    catch { storage.setItem(`${VNEXT_SAVE_KEY}:damaged`, old); }
+    // Invalid or future-version data must never be replaced implicitly. A quota
+    // error is not a validation error, and must leave the primary untouched.
+    try { decodeVNext(old); }
+    catch { throw new Error('Save vNext incompatível ou danificado; exporte o diagnóstico antes de restaurar.'); }
+    storage.setItem(VNEXT_BACKUP_KEY, old.length > 100_000 ? compressedBackup(old) : old);
   }
   storage.setItem(VNEXT_SAVE_KEY, next);
 }
