@@ -8,7 +8,7 @@ import {
   type CalendarState, type ClubStint, type CompetitionEdition, type Fixture,
 } from './calendar-fixtures';
 import {
-  attentionLimit, calendarSeed, closeCalendarMonth, consumeAttention, createAttentionBudget, setWorldCupCall, type AttentionBudget,
+  attentionLimit, calendarSeed, closeCalendarMonth, consumeAttention, createAttentionBudget, scheduleUrgentContinuation, setWorldCupCall, type AttentionBudget,
   type MonthlyAction, type MonthlyState,
 } from './calendar-budget';
 import type { CareerState, CampaignResult, CareerEvent, ContractRole, LeagueTable } from './types';
@@ -34,6 +34,35 @@ const pressEvents: Record<NonNullable<CareerEvent['mentalTemplate']>, Omit<Caree
   'press-obligation': { title: 'Dia da campanha', copy: 'A participação em uma campanha ficcional está marcada hoje. Se faltar sem reagendar, o descumprimento pode custar até US$ 1.500.',
     choices: [{ label: 'Comparecer conforme o combinado' }, { label: 'Faltar sem reagendar · até US$ 1.500' }] },
 };
+
+/** Une descoberta efetiva à próxima decisão, sem inventar incidentes ou rerrolar datas. */
+function queueRelationshipContinuations(dated: DatedSeasonState, state: CareerState, date: string): DatedSeasonState {
+  let plan = dated.eventPlan;
+  const relationships = state.socialLife?.relationships?.items ?? [];
+  for (const relationship of relationships) for (const incident of relationship.incidents) {
+    if (!incident.discovered || !incident.discoveryDate) continue;
+    const id = `urgent:relationship:${incident.id}`;
+    if (relationship.history.some((entry) => entry.id === `resolved:${id}`) || plan.some((entry) => entry.id === id)) continue;
+    const plannedDate = dated.monthly.processedMonths.includes(date.slice(0, 7)) ? nextDay(monthEnd(date)) : date;
+    if (plannedDate > dated.calendar.season.endDate) continue;
+    const person = state.socialLife?.people.find((item) => item.id === relationship.npcId);
+    const urgent: DatedCareerEvent = { id, date: plannedDate, kind: 'dilemma', shown: false,
+      event: { id, context: 'vida social', title: 'Uma conversa necessária',
+        copy: `${person?.givenName ?? 'Uma pessoa próxima'} tomou conhecimento de uma quebra do acordo. Escolha como lidar com a situação.`,
+        choices: [{ label: 'Conversar com sinceridade', form: 0 }, { label: 'Respeitar o espaço da outra pessoa', form: 0 }] } };
+    const entries = plan.map((item) => ({ id: item.id, date: item.date, kind: item.kind,
+      shown: item.shown, urgent: item.id.startsWith('urgent:relationship:') }));
+    try {
+      const result = scheduleUrgentContinuation(dated.attention, entries, { id, date: plannedDate, kind: 'dilemma', urgent: true });
+      if (result.displaced) plan = plan.filter((item) => item.id !== result.displaced!.id);
+      plan = [...plan, urgent].sort((a,b) => a.date.localeCompare(b.date) || (a.id.startsWith('urgent:') ? -1 : 1));
+    } catch {
+      // Sem espaço nesta temporada: o incidente continua registrado e será
+      // reapresentado quando houver orçamento numa temporada futura.
+    }
+  }
+  return plan === dated.eventPlan ? dated : { ...dated, eventPlan: plan };
+}
 
 export interface DatedSeasonState {
   version: 1;
@@ -428,7 +457,10 @@ export function advanceCareerCalendar(state: CareerState, commandId: string): { 
     const relationships = resolveScheduledDiscovery(state.socialLife.relationships, dated.calendar.currentDate);
     state = recordMentalSocialChanges(state, { ...state, datedSeason: dated, socialLife: { ...state.socialLife, relationships } });
     dated = state.datedSeason!;
+    dated = queueRelationshipContinuations(dated, state, dated.calendar.currentDate);
   }
+  const urgentNow = dated.eventPlan.find((item) => !item.shown && item.id.startsWith('urgent:relationship:') && item.date <= dated.calendar.currentDate);
+  if (urgentNow) return { state: { ...state, datedSeason: { ...dated, pendingEventId: urgentNow.id } }, pendingEvent: urgentNow.event, finished: false, delayMs: 0 };
   if (dated.monthly.processedMonths.includes(dated.calendar.season.endDate.slice(0, 7))) return { state: { ...state, datedSeason: dated }, finished: true, delayMs: 0 };
   const monthTarget = nextCalendarDate(dated);
   const nextArrival = family?.plans.filter((plan) => plan.status === 'pending' && plan.dueAt > dated.calendar.currentDate && plan.dueAt <= monthTarget)
@@ -498,6 +530,10 @@ export function advanceCareerCalendar(state: CareerState, commandId: string): { 
     const relationships = resolveScheduledDiscovery(state.socialLife.relationships, target);
     state = recordMentalSocialChanges(state, { ...state, socialLife: { ...state.socialLife, relationships } });
     nextDated = state.datedSeason!;
+    nextDated = queueRelationshipContinuations(nextDated, state, target);
+    const urgent = nextDated.eventPlan.find((item) => !item.shown && item.id.startsWith('urgent:relationship:') && item.date <= target);
+    if (urgent) return { state: { ...state, datedSeason: { ...nextDated, pendingEventId: urgent.id } }, pendingEvent: urgent.event, finished: false, delayMs: 0 };
+    // Sem slot disponível, preserve o incidente e continue sem fechar o mês antes da hora.
     return { state: { ...state, datedSeason: nextDated }, finished: false, delayMs: 0 };
   }
   const event = nextDated.eventPlan.find((item) => !item.shown && item.date.slice(0, 7) === month && item.date <= target);
@@ -564,6 +600,19 @@ export function resolveCalendarCareerEvent(state: CareerState, eventId: string, 
   if (socialAnswer === 'solo' && (relationshipAction || familyKind)) throw new Error('Vida reservada não registra encontro');
   const socialResult = planned.kind === 'social' ? resolveSocialScene(life!, eventId, planned.date, choice.label, socialAnswer!, personId) : undefined;
   let socialLife = socialResult?.life ?? life;
+  if (eventId.startsWith('urgent:relationship:') && socialLife?.relationships) {
+    const incidentId = eventId.slice('urgent:relationship:'.length);
+    socialLife = { ...socialLife, relationships: { ...socialLife.relationships,
+      items: socialLife.relationships.items.map((item) => {
+        if (!item.incidents.some((incident) => incident.id === incidentId && incident.discovered)) return item;
+        const historyId = `resolved:${eventId}`;
+        if (item.history.some((entry) => entry.id === historyId)) return item;
+        const repair = choiceIndex === 0 && item.stage !== 'ex';
+        return { ...item, trust: Math.min(100, item.trust + (repair ? 3 : 0)),
+          history: [...item.history, { id: historyId, date: planned.date, action: 'descoberta' as const,
+            note: repair ? 'Conversa sincera após a descoberta' : 'Espaço respeitado após a descoberta' }] };
+      }) } };
+  }
   const people = socialLife?.people ?? [];
   const selectedPerson = socialAnswer !== 'solo' ? people.find((person) => person.id === (personId ?? people[0]?.id)) : undefined;
   if (socialResult && socialAnswer !== 'solo' && !selectedPerson) throw new Error('Pessoa da cena social não encontrada');
