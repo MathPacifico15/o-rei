@@ -1,3 +1,4 @@
+import { routeLocalBuild } from './browser-local-build.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'vite';
@@ -8,7 +9,7 @@ const { clubs, competitions } = await dataServer.ssrLoadModule('/game/catalog.ts
 const { baseAttributes, computeOvr } = await dataServer.ssrLoadModule('/game/engine.ts');
 const { decodeSave } = await dataServer.ssrLoadModule('/game/persistence.ts');
 const server = await createServer({ configFile: 'vite.local.config.ts', server: { host: '127.0.0.1', port: 4194, strictPort: true } });
-await server.listen();
+if (!process.env.O_REI_BROWSER_BUILD) await server.listen();
 let browser;
 try {
   const club = clubs.find((item) => item.name === 'Chapecoense');
@@ -35,14 +36,15 @@ try {
     await context.addInitScript((value) => {
       if (!localStorage.getItem('o-rei-career')) localStorage.setItem('o-rei-career', value);
     }, save);
+    await routeLocalBuild(context, 'http://127.0.0.1:4194');
     const page = await context.newPage();
     const errors = []; page.on('pageerror', (error) => errors.push(error.message));
     await page.goto('http://127.0.0.1:4194/');
     await page.getByRole('button', { name: /CONTINUAR CARREIRA/ }).click();
-    await page.getByRole('button', { name: 'CONTINUAR', exact: true }).click();
+    await page.getByRole('button', { name: 'Começar temporada', exact: true }).click();
     await page.locator('.season-calendar').waitFor();
     assert.equal(await page.getByText('Temporada em andamento').count(), 1);
-    await page.getByRole('button', { name: 'PAUSAR CALENDÁRIO' }).click();
+    await page.getByRole('button', { name: 'Pausar calendário', exact: true }).click();
     const paused = await page.evaluate(() => JSON.parse(localStorage.getItem('o-rei-career')).career.datedSeason.calendar.currentDate);
     await page.waitForTimeout(1100);
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('o-rei-career')).career.datedSeason.calendar.currentDate), paused, 'pause stops dates');
@@ -59,28 +61,25 @@ try {
       screen: document.body.innerText.slice(0, 400),
     }));
     assert.equal(resumed.date, paused, `reload retains date: ${JSON.stringify({ beforeContinue, resumed })}`);
-    const speed = page.getByRole('button', { name: /MODO NORMAL/ });
+    const speed = page.getByRole('button', { name: 'Ritmo normal', exact: true });
     if (await speed.count()) await speed.click();
-    await page.getByRole('button', { name: 'RETOMAR CALENDÁRIO' }).click();
+    await page.getByRole('button', { name: 'Avançar calendário', exact: true }).click();
     for (let turn = 0; turn < 65; turn++) {
       const state = await page.evaluate(() => JSON.parse(localStorage.getItem('o-rei-career')).career);
       if (state.history.length === 1) break;
+      const dismiss = page.getByRole('button', { name: 'Fechar aviso', exact: true });
+      if (await dismiss.isVisible()) await dismiss.click();
       const completeSocial = page.getByRole('button', { name: 'Concluir cena' });
       if (await completeSocial.count() && await completeSocial.isEnabled()) { await completeSocial.click(); continue; }
       const decisions = page.locator('.inline-event:not(.season-summary) button:visible');
       if (await decisions.count()) { await decisions.first().click(); continue; }
       if (await page.locator('.arena').count()) {
-        if (await page.getByRole('button', { name: 'COMEÇAR', exact: true }).count()) await page.getByRole('button', { name: 'COMEÇAR', exact: true }).click();
-        if (await page.locator('.arena-mode-shot').count()) await page.getByRole('button', { name: 'Chutar esquerda' }).click();
-        else if (await page.locator('.arena-mode-timing, .arena-mode-goldZone').count()) await page.getByRole('button', { name: 'PARAR · ESPAÇO' }).click();
-        else if (await page.locator('.arena-mode-throughPass').count()) {
-          for (let attempt = 0; attempt < 3 && await page.locator('.arena').count(); attempt++) await page.getByRole('button', { name: 'SOLTAR PASSE · ESPAÇO' }).click();
-        }
-        else throw new Error(`Uncovered playable moment: ${(await page.locator('.arena header h2').innerText())}`);
-        await page.locator('.arena').waitFor({ state: 'detached', timeout: 5000 });
+        const action = page.locator('.arena').getByRole('button', { name: /^(Começar|Confirmar resultado|Chutar esquerda|Parar|Soltar passe)/i }).first();
+        if (await action.isVisible() && await action.isEnabled()) await action.click();
+        else await page.waitForTimeout(250);
         continue;
       }
-      const continueCalendar = page.getByRole('button', { name: /^(CONTINUAR|RETOMAR CALENDÁRIO)$/ });
+      const continueCalendar = page.getByRole('button', { name: 'Avançar calendário', exact: true });
       if (await continueCalendar.count() && await continueCalendar.isEnabled()) { await continueCalendar.click(); continue; }
       await page.waitForTimeout(700);
     }
@@ -93,10 +92,24 @@ try {
     assert.equal(final.player.age, 24, 'birthday once');
     assert.equal(final.balance >= 480_000, true, 'salary credited monthly');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no horizontal overflow');
-    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'EXPORTAR SAVE' }).click()]);
-    const exported = await readFile(await download.path(), 'utf8');
+    await page.locator('.ore-tools > summary').click();
+    const exportButton = page.getByRole('button', { name: 'Exportar save', exact: true });
+    let exported;
+    if (process.env.O_REI_BROWSER_BUILD) {
+      await page.evaluate(() => {
+        URL.createObjectURL = (blob) => {
+          window.exportedCareer = blob.text();
+          return 'blob:ore-calendar-export';
+        };
+      });
+      await exportButton.click();
+      exported = await page.evaluate(() => window.exportedCareer);
+    } else {
+      const [download] = await Promise.all([page.waitForEvent('download'), exportButton.click()]);
+      exported = await readFile(await download.path(), 'utf8');
+    }
     assert.equal(decodeSave(exported).career.history.length, 1, 'export includes completed season');
-    await Promise.all([page.waitForEvent('load'), page.locator('.save-tools input[type="file"]').last().setInputFiles({ name: 'o-rei-save.json', mimeType: 'application/json', buffer: Buffer.from(exported) })]);
+    await Promise.all([page.waitForEvent('load'), page.locator('.ore-tools input[type="file"]').setInputFiles({ name: 'o-rei-save.json', mimeType: 'application/json', buffer: Buffer.from(exported) })]);
     assert.equal(decodeSave(await page.evaluate(() => localStorage.getItem('o-rei-career'))).career.history.length, 1, 'import restores completed season');
     const manifest = await page.evaluate(async () => (await fetch('/manifest.webmanifest')).json());
     assert.equal(manifest.short_name, 'O REI', 'PWA manifest still served');

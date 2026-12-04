@@ -102,6 +102,11 @@ try {
   ];
   const input = { careerSeed: 42, playerId: 'player:1', clubId: 'club:1', position: 'ATA', qualities: { pass: 100, shot: 100, control: 100 }, clubPotential: 100, youthTrophies: trophies };
   const top = onboarding.buildYouthRecord(input);
+  for (const [score, age, bonus] of [[20, 19, 0], [95, 16, 5]]) {
+    const youth = onboarding.buildYouthRecord({ ...input, qualities: { pass: score, shot: score, control: score } });
+    assert.deepEqual([youth.score, youth.promotionAge, youth.technicalBonus], [score, age, bonus]);
+    assert.ok(youth.trophies.every((trophy) => trophy.id.startsWith('youth:')));
+  }
   const catalogued = onboarding.buildYouthRecord({ ...input, clubId: brazilian.id, youthTrophies: youthTrophyCandidates(brazilian) });
   assert.ok(catalogued.trophies.every(({ competitionId }) => youthTrophyCandidates(brazilian).some(({ id }) => id === competitionId)));
   assert.equal(new Set(catalogued.trophies.map(({ id }) => id)).size, catalogued.trophies.length);

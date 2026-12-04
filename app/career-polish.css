@@ -1,5 +1,4 @@
 /* Local polish only: keep the original O REI palette and typography. */
-:root { --rei-radius: 16px; --rei-focus: #f3cf70; --rei-overlay: rgba(5,12,15,.87); }
 .career-overlay,.save-tools,.arena{font-family:Arial,Helvetica,sans-serif;line-height:1.5}
 .career-overlay h1{font:900 clamp(30px,6vw,54px)/1.1 Impact,'Arial Black',sans-serif;color:#f2e8cf;margin:18px 0 12px}
 .career-overlay h2{font:700 22px/1.2 Arial,sans-serif;color:#e7c775!important}

@@ -148,13 +148,13 @@ export function monthlyBatch(monthId: string, arranged: CalendarEntry[]): Monthl
 
 export interface MonthlyEffect { id: string; startsAt: string; endsAt: string; mood: string; }
 export interface MonthlyAction { id: string; date: string; kind: 'fixture' | 'event' | 'birthday'; happinessDelta?: number; fatigueDelta?: number; fameDelta?: number; followerDelta?: number; walletDelta?: number; }
-export interface SalarySegment { id: string; startsAt: string; endsAt?: string; monthlySalary: number; }
+export interface SalarySegment { id: string; startsAt: string; endsAt?: string; contractEndsAt?: string; monthlySalary: number; }
 export interface MonthlyState {
   monthId?: string; wallet: number; happiness: number; fatigue: number; fame: number; followers: number;
   monthlySalary: number; recurringCosts: Array<{ id: string; amount: number; active: boolean }>;
   salarySegments?: SalarySegment[];
   effects: MonthlyEffect[]; processedMonths: string[]; processedActionIds: string[];
-  ledger: Array<{ id: string; monthId: string; kind: string; amount: number; balanceAfter: number }>;
+  ledger: Array<{ id: string; monthId: string; kind: string; amount: number; balanceAfter: number; date?: string; sourceId?: string }>;
 }
 export interface MonthCloseResult { state: MonthlyState; stages: string[]; appliedActionIds: string[]; unpaidCosts: string[]; suggestedDelayMs: number; }
 
@@ -165,8 +165,10 @@ export function proratedMonthlySalary(monthId: string, segments: SalarySegment[]
   const last = civilDay(`${after}-01`) - 1;
   const valid = [...segments].map((segment) => {
     const start = civilDay(segment.startsAt);
-    const end = segment.endsAt ? civilDay(segment.endsAt) : Number.POSITIVE_INFINITY;
-    if (!segment.id || !Number.isFinite(segment.monthlySalary) || segment.monthlySalary < 0 || end < start) throw new Error('Segmento salarial inválido');
+    const recordedEnd = segment.endsAt ? civilDay(segment.endsAt) : Number.POSITIVE_INFINITY;
+    const contractEnd = segment.contractEndsAt ? civilDay(segment.contractEndsAt) - 1 : Number.POSITIVE_INFINITY;
+    if (!segment.id || !Number.isFinite(segment.monthlySalary) || segment.monthlySalary < 0 || recordedEnd < start) throw new Error('Segmento salarial inválido');
+    const end = Math.min(recordedEnd, contractEnd);
     return { ...segment, start, end };
   }).sort((a, b) => b.start - a.start || a.id.localeCompare(b.id));
   let salary = 0;
@@ -197,11 +199,13 @@ export function closeCalendarMonth(current: MonthlyState, monthId: string, actio
   if (!mentalManaged) next.happiness = Math.round(clamp(next.happiness + 0.15 * (65 - next.happiness), 0, 100) * 10) / 10;
   next.fatigue = clamp(next.fatigue - 12, 0, 100);
   stages.push('recover');
-  const credit = (kind: string, id: string, amount: number) => {
+  const credit = (kind: string, id: string, amount: number, date = monthEnd) => {
     next.wallet = Math.round((next.wallet + amount) * 100) / 100;
-    next.ledger.push({ id: `monthly:${monthId}:${kind}:${id}`, monthId, kind, amount, balanceAfter: next.wallet });
+    const entryId = `monthly:${monthId}:${kind}:${id}`;
+    next.ledger.push({ id: entryId, monthId, kind, amount, balanceAfter: next.wallet, date, sourceId: kind === 'salary' ? `salary:${monthId}` : id });
   };
-  credit('salary', 'contract', next.salarySegments ? proratedMonthlySalary(monthId, next.salarySegments) : next.monthlySalary);
+  const salary = next.salarySegments ? proratedMonthlySalary(monthId, next.salarySegments) : next.monthlySalary;
+  if (salary) credit('salary', 'contract', salary);
   for (const cost of next.recurringCosts.filter((item) => item.active).sort((a, b) => a.id.localeCompare(b.id))) {
     if (cost.amount < 0 || !Number.isFinite(cost.amount)) throw new Error('Cobrança inválida');
     if (next.wallet >= cost.amount) credit('recurring', cost.id, -cost.amount);
@@ -225,7 +229,7 @@ export function closeCalendarMonth(current: MonthlyState, monthId: string, actio
     next.followers = Math.max(0, Math.round(next.followers + (action.followerDelta ?? 0)));
     if (action.walletDelta) {
       if (next.wallet + action.walletDelta < 0) throw new Error(`Saldo insuficiente: ${action.id}`);
-      credit('event', action.id, action.walletDelta);
+      credit('event', action.id, action.walletDelta, action.date);
     }
     next.processedActionIds.push(action.id);
     appliedActionIds.push(action.id);

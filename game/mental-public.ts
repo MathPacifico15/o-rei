@@ -44,7 +44,7 @@ const sideSchema = z.enum(['low', 'high']);
 const emptyAxes = () => ({ exposure: 50, discipline: 50, bond: 50, communication: 50 });
 const effectSchema = z.object({
   id: identifier, mood: z.enum(moodIds), cause: description, startsAt: civilDate, endsAt: civilDate,
-}).strict().refine((effect) => effect.endsAt > effect.startsAt && effect.endsAt.endsWith('-01'), 'Validade de humor inválida');
+}).strict().refine((effect) => effect.endsAt > effect.startsAt, 'Validade de humor inválida');
 export type EmotionalEffect = z.infer<typeof effectSchema>;
 
 const obligationSchema = z.object({
@@ -175,8 +175,8 @@ const eventSchema = z.object({
     || (value >= -.15 && value <= -.05), 'Variação de seguidores fora do limite por evento').optional(),
   personality: z.object({ exposure: axisDelta, discipline: axisDelta, bond: axisDelta, communication: axisDelta }).strict()
     .refine((deltas) => Object.values(deltas).filter(Boolean).length <= 2, 'Uma escolha pode mudar até dois eixos').optional(),
-  mood: z.object({ id: z.enum(moodIds), durationMonths: z.number().int().min(1).max(24) }).strict().optional(),
-}).strict();
+  mood: z.object({ id: z.enum(moodIds), durationMonths: z.number().int().min(1).max(24), endsAt: civilDate.optional() }).strict().optional(),
+}).strict().refine((event) => !event.mood?.endsAt || event.mood.endsAt > event.date, 'Validade de humor inválida');
 export type MentalPublicEvent = z.input<typeof eventSchema>;
 
 function applyPersonality(personality: MentalPublicState['personality'], deltas?: MentalPublicEvent['personality']): MentalPublicState['personality'] {
@@ -223,7 +223,7 @@ export function applyMentalPublicEvent(source: MentalPublicState, input: MentalP
   const capped = requestedHappiness > 0 && (isTitle || event.kind === 'big_win');
   const happinessDelta = capped ? Math.min(requestedHappiness, 16 - month.professionalHappinessApplied) : requestedHappiness;
   const effects = mood ? [...state.effects, { id: event.id, mood: mood.id, cause: event.cause, startsAt: event.date,
-    endsAt: `${shiftMonth(monthId, mood.durationMonths)}-01` }] : state.effects;
+    endsAt: event.mood?.endsAt ?? `${shiftMonth(monthId, mood.durationMonths)}-01` }] : state.effects;
   const followers = event.followerPercent ? followerCount(clamp(
     state.followers + Math.round(state.followers * event.followerPercent),
     Math.ceil(month.openingFollowers * .75), Math.min(Number.MAX_SAFE_INTEGER, Math.floor(month.openingFollowers * 1.25)),

@@ -42,7 +42,7 @@ export function recordSocialExchange(state: RelationshipState, npcId: string, su
 
 export const relationshipActionLabels: Record<RelationshipAction, string> = {
   encontro: 'Registrar encontro', ficar: 'Começar a ficar', namorar: 'Começar a namorar', noivar: 'Pedir em noivado',
-  casar: 'Casar · cerimônia simples US$ 5.000', pausar: 'Pausar vínculo', retomar: 'Retomar vínculo', terminar: 'Encerrar vínculo',
+  casar: 'Casar · cerimônia simples 5.000 do saldo virtual', pausar: 'Pausar vínculo', retomar: 'Retomar vínculo', terminar: 'Encerrar vínculo',
   'acordo-exclusivo': 'Combinar exclusividade', 'acordo-aberto': 'Abrir o acordo',
 };
 
@@ -56,7 +56,7 @@ export function relationshipProgressHint(state: RelationshipState, person: Socia
   if (item?.stage === 'namoro' && !relationshipActions(state, person, date, playerBorn).includes('noivar'))
     return 'Para noivar: 12 meses de namoro, afinidade 75 e confiança 65.';
   if (item?.stage === 'noivado' && !relationshipActions(state, person, date, playerBorn).includes('casar'))
-    return 'Para casar: três meses de noivado, afinidade 70 e US$ 5.000 para a cerimônia.';
+    return 'Para casar: três meses de noivado, afinidade 70 e 5.000 do saldo virtual para a cerimônia.';
   if (item?.encounterMonths.includes(date.slice(0,7))) return 'O encontro deste mês já foi registrado.';
   return null;
 }
@@ -110,13 +110,20 @@ export function applyRelationshipAction(state: RelationshipState, action: Relati
     ? [...base.encounterMonths,date.slice(0,7)] : base.encounterMonths;
   const item:Relationship = { ...base,stage,previousStage,exclusive,stageSince:stage!==base.stage?date:base.stageSince,encounterMonths,
     affinity:clamp(base.affinity+(action==='encontro'?5:0)),trust:clamp(base.trust+(action==='encontro'?3:0)),
-    history:[...base.history,{id:actionId,date,action,note:action==='casar'?`Cerimônia escolhida; custo US$ ${cost}`:action}] };
+    history:[...base.history,{id:actionId,date,action,note:action==='casar'?`Cerimônia escolhida; custo de ${cost} no saldo virtual`:action}] };
   return { cost,state:{version:1,items:existing?state.items.map((entry)=>entry===existing?item:entry):[...state.items,item],
     processedActionIds:[...state.processedActionIds,actionId]} };
 }
 
+export function wouldBreakAgreement(state: RelationshipState, action: RelationshipAction, personId: string) {
+  return (action === 'ficar' || action === 'namorar') &&
+    state.items.some((item) => item.npcId !== personId && item.exclusive && item.stage !== 'ex');
+}
+
 export function applySocialRelationshipAction(state: RelationshipState, action: RelationshipAction,
-  context: RelationshipContext & { seed: number; seasonId: string }) {
+  context: RelationshipContext & { seed: number; seasonId: string; gentle?: boolean }) {
+  if (context.gentle && wouldBreakAgreement(state, action, context.person.id))
+    throw new Error('Esta ação quebra um acordo vigente e está desativada nas suas preferências.');
   const result = applyRelationshipAction(state, action, context);
   if (action !== 'ficar' && action !== 'namorar') return result;
   let next = result.state;

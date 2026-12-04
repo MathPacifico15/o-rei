@@ -55,15 +55,33 @@ function rankGroup(campaign: CampaignResult) {
   return [ranked.find(item => item.name === player)!, ...ranked.filter(item => item.name !== player)];
 }
 
+function qualifiedFromGroup(campaign: CampaignResult, groupTable: NonNullable<CampaignResult["groupTable"]>) {
+  const playerRow = groupTable.find((row) => row.name === campaign.groupTable?.[0]?.name);
+  return !!playerRow && (playerRow.position <= 2
+    || (campaign.format === "world-48" && playerRow.position === 3 && playerRow.points >= 4));
+}
+
 /** Resolve somente campanhas mundiais. Nenhuma simulação posterior altera o minijogo. */
 export function resolveWorldMatch(campaign: CampaignResult, final: CupFinal, won: boolean): WorldResolution {
   const index = final.campaignMatchIndex ?? 0;
+  const match = campaign.matches[index];
+  if (!match || (final.campaignId && final.campaignId !== campaign.id)) throw new Error("Partida mundial inexistente");
   const group = final.worldStage === "group" || index < 3;
   const penalties = final.attempt === "penalties";
-  const rescuedToPenalties = !group && !penalties && !won && final.rescueAvailable;
+  const rescuedToPenalties = !group && !penalties && !won && Boolean(final.rescueAvailable);
   const outcome: "won" | "drawn" | "lost" = won ? "won" : group && final.rescueAvailable ? "drawn" : "lost";
+  const champion = !group && won && index === campaign.matches.length - 1;
+  if (penalties && (group || !match.penaltyShootout)) throw new Error("Disputa de pênaltis indisponível");
+  const repeated = penalties ? match.penaltyShootout !== "pending" : match.result !== "pending";
+  if (repeated) {
+    const identical = penalties ? match.penaltyShootout === outcome
+      : rescuedToPenalties ? Boolean(match.penaltyShootout) : !match.penaltyShootout && match.result === outcome;
+    if (!identical) throw new Error("Partida mundial já concluída com outro resultado");
+    return { campaign, outcome: rescuedToPenalties ? "penalties" : outcome, champion,
+      continueCampaign: rescuedToPenalties || (group ? index < 2 || qualifiedFromGroup(campaign, rankGroup(campaign)) : won && !champion) };
+  }
   const [playerGoals, opponentGoals] = penalties
-    ? [campaign.matches[index]?.playerGoals ?? 0, campaign.matches[index]?.opponentGoals ?? 0]
+    ? [match.playerGoals ?? 0, match.opponentGoals ?? 0]
     : decisionScore(rescuedToPenalties ? 'drawn' : outcome, `${campaign.id}:${index}:normal`);
   const matches = campaign.matches.map((match, matchIndex) => matchIndex === index
     ? { ...match, result: rescuedToPenalties ? 'drawn' as const : outcome, playerGoals, opponentGoals,
@@ -71,7 +89,6 @@ export function resolveWorldMatch(campaign: CampaignResult, final: CupFinal, won
     : match);
   let groupTable = campaign.groupTable;
   let continueCampaign = false;
-  let champion = false;
   let status = campaign.status;
   let phase = campaign.phase;
 
@@ -82,16 +99,12 @@ export function resolveWorldMatch(campaign: CampaignResult, final: CupFinal, won
     groupTable = rankGroup({ ...campaign, matches });
     if (index < 2) continueCampaign = true;
     else {
-      const playerRow = groupTable.find((row) => row.name === campaign.groupTable?.[0]?.name);
-      const qualified = campaign.format === "world-48"
-        ? Boolean(playerRow && (playerRow.position <= 2 || (playerRow.position === 3 && playerRow.points >= 4)))
-        : Boolean(playerRow && playerRow.position <= 2);
+      const qualified = qualifiedFromGroup(campaign, groupTable);
       continueCampaign = qualified;
       status = qualified ? "active" : "eliminated";
       phase = qualified ? campaign.matches[3]?.phase ?? "Mata-mata" : "Eliminado na fase de grupos";
     }
   } else if (won) {
-    champion = index === campaign.matches.length - 1;
     continueCampaign = !champion;
     status = champion ? "champion" : "active";
     phase = champion ? "Campeão" : campaign.matches[index + 1]?.phase ?? campaign.phase;

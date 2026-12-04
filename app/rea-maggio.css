@@ -1,29 +1,5 @@
 /* REA visual study: original O REI components, with a compact sports-paper hierarchy.
    Explicit document scope wins over legacy styles regardless of Vite CSS import order. */
-@font-face {
-  font-family: "Rei Anton";
-  src: url("/fonts/Anton-Regular.ttf") format("truetype");
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-}
-
-html:root {
-  --rei-ink: #050706;
-  --rei-panel: #0c1117;
-  --rei-panel-raised: #171d24;
-  --rei-stroke: #283039;
-  --rei-text: #e7eaf0;
-  --rei-muted: #9ca6b3;
-  --rei-green: #20d747;
-  --rei-yellow: #f6bf35;
-  --rei-cyan: #65cfee;
-  --rei-heading: "Rei Anton", Impact, sans-serif;
-  --rei-radius: 2px;
-  --rei-focus: #70eb8d;
-  --rei-overlay: rgba(3, 6, 7, .96);
-}
-
 html:root body, html:root body .app-shell { background: var(--rei-ink); color: var(--rei-text); font-family: Arial, Helvetica, sans-serif; }
 html:root body .app-shell h1, html:root body .app-shell h2, html:root body .app-shell h3 { font-family: var(--rei-heading); font-weight: 400; letter-spacing: .01em; }
 html:root body .app-shell button { touch-action: manipulation; }

@@ -5,7 +5,7 @@ Atualizado em 20/11/2026 na branch `rea-maggio-games-n-features`. Fonte de verda
 ## Etapa atual
 
 - Em 20/11/2026, o usuário considerou o passo 1 encerrado e autorizou iniciar o passo 2. A revisão em celular físico permanece adiada para o port; isso não altera por si só os estados técnicos da matriz MIN-3D.
-- No passo 2, o calendário mantém a sequência de comandos ao retomar saves antigos. Placar, campanhas e estatísticas usam os gols da prorrogação, com pênaltis separados. Conclusões repetidas reaproveitam o resultado gravado. A Copa reserva a última das sete intervenções para uma eventual final, conforme [orçamento da Copa](world-cup-moment-budget.md).
+- No passo 2, o calendário mantém a sequência de comandos ao retomar saves antigos. Placar, campanhas e estatísticas usam os gols da prorrogação, com pênaltis separados. Conclusões repetidas reaproveitam o resultado gravado. O Prompt 08 liga as intervenções às partidas da edição: até oito na Copa e sete no Super Mundial. Veja a [Copa no calendário datado](world-cup-moment-budget.md).
 - A gravação da carreira e do lance 3D usa bloqueio entre abas quando o navegador oferece Web Locks. A comparação com a versão lida também detecta gravações anteriores, mas navegadores sem Web Locks não garantem atomicidade entre abas.
 - A carreira jogável continua no envelope v8. Calendário datado, fixtures, social, família e estreia foram adicionados incrementalmente ao fluxo principal.
 - `game/vnext.ts` e seu envelope v9 são uma arquitetura paralela com migração e comandos testados. A tela principal ainda não despacha seus comandos, portanto o v9 não está aceito como fonte única.

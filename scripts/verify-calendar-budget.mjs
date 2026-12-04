@@ -4,6 +4,13 @@ import { createServer } from 'vite';
 const server = await createServer({ configFile: false, server: { middlewareMode: true, watch: null } });
 try {
   const calendar = await server.ssrLoadModule('/game/calendar-budget.ts');
+  const { baseAttributes, applyCard } = await server.ssrLoadModule('/game/engine.ts');
+  const { enterDatedSeason, advanceCareerCalendar, calendarPlayerPerformance } = await server.ssrLoadModule('/game/calendar-career.ts');
+  const { ensureSocialLife, resolveSocialScene } = await server.ssrLoadModule('/game/social-life.ts');
+  const { createRelationshipState, relationshipActions } = await server.ssrLoadModule('/game/relationships.ts');
+  const { createMentalPublicState, applyMentalPublicEvent, mentalPublicSchema } = await server.ssrLoadModule('/game/mental-public.ts');
+  const { placeRouletteBet, settleRouletteBet, validateLeisure, startOuting } = await server.ssrLoadModule('/game/leisure.ts');
+  const { creditTrophy } = await server.ssrLoadModule('/game/wallet.ts');
   const initial = calendar.createAttentionBudget('season:2028', { worldCupPending: true, debutId: 'debut:2028' });
   assert.equal(calendar.attentionLimit(initial, 'sport'), 1);
   assert.throws(() => calendar.consumeAttention(initial, 'sport', 'other'), /esgotado/);
@@ -88,8 +95,54 @@ try {
     const monthCounts = new Map();
     for (const event of arranged.arranged) monthCounts.set(event.date.slice(0, 7), (monthCounts.get(event.date.slice(0, 7)) ?? 0) + 1);
     assert.ok([...monthCounts.values()].every((count) => count === 1));
+    const date = `${2028 + seed}-04-30`;
+    const first = ensureSocialLife(undefined, seed, seasonId, date);
+    const contact = first.people[0];
+    const social = resolveSocialScene(first, `social:${seasonId}`, date, 'Encontrar os amigos', contact.preference);
+    const reused = ensureSocialLife(JSON.parse(JSON.stringify(social.life)), seed, seasonId, date);
+    assert.equal(new Set(reused.people.map((person) => person.id)).size, reused.people.length);
+    assert.deepEqual([reused.people[0].id, reused.people[0].givenName, reused.people[0].surname],
+      [contact.id, contact.givenName, contact.surname]);
+    for (const person of reused.people)
+      for (const value of [person.affinity, person.trust]) assert.ok(value >= 0 && value <= 100);
+    const before = createMentalPublicState({ happiness: seed % 101, fame: seed % 101, followers: seed });
+    const after = applyMentalPublicEvent(before, { id: `test:${seed}`, date, cause: 'Verificação', fameDelta: seed % 2 ? -7 : 7,
+      publicTrustDelta: -8, followerPercent: -.10, personality: { discipline: seed % 2 ? -5 : 5 } });
+    mentalPublicSchema.parse(after);
+    const age = seed % 2 ? 17 : 24;
+    const player = { position: 'ATA', age, attributes: { ...baseAttributes(), finalizacao: 95 + seed % 5 } };
+    const trained = applyCard(player, { eligible: ['ATA'], changes: { finalizacao: 7 } });
+    assert.ok(Object.values(trained.attributes).every((value) => value >= 1 && value <= 99));
+    const career = { seed, season: 2028 + seed, player, balance: 10_000, history: [], lastCalendarDate: date };
+    const fixture = { id: `fixture:${seed}`, date, homeId: 'club:player', awayId: 'club:rival',
+      status: 'complete', score: { home: seed % 4, away: seed % 3 } };
+    const performance = calendarPlayerPerformance({
+      calendar: { season: { id: seasonId }, editions: [{ fixtures: [fixture] }] },
+      clubStints: [{ id: 'club-stint', clubId: fixture.homeId, start: date }],
+      fixtureAppearances: { [fixture.id]: { played: true } },
+    }, career);
+    assert.equal(performance.playerGames, 1);
+    assert.ok(performance.playerGoals + performance.playerAssists <= fixture.score.home);
+    const credited = creditTrophy(career, `edition:${seed}`, 100, date);
+    assert.strictEqual(creditTrophy(credited, `edition:${seed}`, 100, date), credited);
+    if (age === 17) {
+      assert.throws(() => placeRouletteBet(credited, 100, 'red', 'test'), /indisponível/);
+      assert.throws(() => startOuting(credited, 'nightclub'), /18/);
+      assert.deepEqual(relationshipActions(createRelationshipState(), contact, date, `${2028 + seed - age}-04-30`), ['encontro']);
+    } else {
+      const pending = placeRouletteBet(credited, 100, 'red', 'test');
+      assert.strictEqual(placeRouletteBet(pending, 100, 'red', 'test'), pending);
+      const settled = settleRouletteBet(JSON.parse(JSON.stringify(pending)), 'test');
+      assert.equal(settled.rouletteBets[0].outcome, pending.rouletteBets[0].outcome);
+      assert.strictEqual(settleRouletteBet(settled, 'test'), settled);
+      assert.ok(settled.balance >= 0);
+      validateLeisure(settled);
+    }
+    const retired = { ...career, retirement: { date, age: 42 } };
+    assert.strictEqual(enterDatedSeason(retired), retired);
+    assert.strictEqual(advanceCareerCalendar(retired, 'retry').state, retired);
   }
-  console.log('calendar-budget: 1000 temporadas, orçamento, agenda, mês e idempotência OK');
+  console.log('calendar-budget: 1000 seeds, agenda, NPC, bem-estar, atributos, carteira, idade e aposentadoria OK');
 } finally {
   await server.close();
 }

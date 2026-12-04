@@ -7,7 +7,7 @@ export type Attributes = Record<AttributeKey, number>;
 
 export type Rarity = "raro" | "epico" | "lendario";
 export type ContractRole = "promessa" | "rotacao" | "titular" | "estrela";
-export type ShopItemId = "campanha" | "treino" | "chef" | "fisio" | "psicologo" | "preparador" | "empresario" | "chuteiras" | "ferias" | "suplementacao" | "analista" | "familia" | "imprensa" | "carro" | "casa" | "mansao" | "ilha" | "bairro" | "academia";
+export type ShopItemId = "campanha" | "treino" | "chef" | "fisio" | "psicologo" | "preparador" | "empresario" | "chuteiras" | "ferias" | "suplementacao" | "analista" | "familia" | "imprensa" | "carro" | "casa" | "mansao" | "ilha" | "bairro" | "academia" | "apartamento" | "publicista";
 
 export interface Club {
   id: string;
@@ -79,6 +79,12 @@ export interface Player {
 }
 
 export interface ContractOffer {
+  offerId?: string;
+  startsAt?: string;
+  endsAt?: string;
+  signingBonus?: number;
+  promisedMinutes?: number;
+  monthlyBudget?: number;
   clubId: string;
   monthlySalary: number;
   seasons: number;
@@ -89,6 +95,7 @@ export interface ContractOffer {
   kind?: "transfer" | "loan";
 }
 export interface MarketWindow {
+  withdrawnOfferIds?: string[];
   season: number;
   offers: ContractOffer[];
   renewal: ContractOffer;
@@ -98,6 +105,11 @@ export interface MarketWindow {
   seed?: number;
 }
 export interface CareerContract {
+  id?: string;
+  startsAt?: string;
+  endsAt?: string;
+  signingBonus?: number;
+  promisedMinutes?: number;
   clubId: string;
   monthlySalary: number;
   seasonsRemaining: number;
@@ -147,6 +159,8 @@ export interface NationalTeamCampaign {
 }
 
 export interface ShopState {
+  purchases?: import('./shop-rules').ShopPurchase[];
+  subscriptions?: import('./shop-rules').ShopSubscription[];
   expires?: Partial<Record<ShopItemId, number>>;
   ownedPermanent: ShopItemId[];
   activeSeasonal: ShopItemId[];
@@ -202,6 +216,10 @@ export interface UpgradeCard {
 
 export interface CareerEvent {
   id: string;
+  templateId?: string;
+  templateVersion?: number;
+  npcId?: string;
+  contentFlags?: readonly ('friendship-only' | 'infidelity' | 'severe-crisis' | 'fictional-press')[];
   title: string;
   copy: string;
   sponsor?: { name: string; logo: string };
@@ -297,7 +315,23 @@ export interface CampaignResult extends SeasonCampaign {
   clubId?: string;
 }
 
+export interface CareerTrophy {
+  id: string;
+  editionId: string;
+  competitionId: string;
+  winnerId: string;
+  seasonId: string;
+  date: string;
+  scope: 'club' | 'national' | 'youth';
+  name: string;
+}
+
 export interface SeasonResult {
+  trophies?: CareerTrophy[];
+  awardId?: string;
+  stintPerformance?: Array<import('./calendar-fixtures').ClubStint & ClubSeasonPerformance>;
+  calendarEndDate?: string;
+  clubPerformance?: Record<string, ClubSeasonPerformance>;
   season: number;
   games: number;
   goals: number;
@@ -339,7 +373,22 @@ export interface SeasonResult {
   evolution?: SeasonEvolution;
 }
 
+export interface ClubSeasonPerformance {
+  games: number;
+  goals: number;
+  assists: number;
+  cleanSheets: number;
+  titles?: string[];
+}
+
 export interface CareerState {
+  contentIntensity?: 'standard' | 'gentle';
+  hideNightclub?: boolean;
+  contentHistory?: Array<{ eventId: string; templateId: string; version: number; season: number; date: string; choice: number; npcId?: string }>;
+  retirement?: { date: string; age: number };
+  annualCardSeason?: number;
+  eligibility?: import('./eligibility').CareerEligibility;
+  contractHistory?: CareerContract[];
   mentalPublic?: import('./mental-public').MentalPublicState;
   /** Pessoas e cenas sociais preservadas entre temporadas. Ausente em saves anteriores. */
   socialLife?: import('./social-life').SocialLife;
@@ -349,6 +398,9 @@ export interface CareerState {
   clubStints?: import('./calendar-fixtures').ClubStint[];
   attentionHistory?: import('./calendar-budget').AttentionBudget[];
   monthlyLedger?: import('./calendar-budget').MonthlyState['ledger'];
+  walletEntries?: import('./wallet').WalletEntry[];
+  rouletteBets?: import('./leisure').RouletteBet[];
+  outings?: import('./leisure').Outing[];
   /** Último dia civil fechado; impede retorno ou salto de meses ao mudar de calendário. */
   lastCalendarDate?: string;
   /** Somente carreiras criadas após a v2 têm este fluxo; ausente significa atleta profissional legado. */
@@ -363,6 +415,7 @@ export interface CareerState {
     /** Frozen at promotion. Older ongoing debuts keep their original base attributes. */
     debutAttributesSnapshot?: Attributes;
     debutRating?: number;
+    debutMissedForInjury?: { date: string; availableOn: string };
     sportsMomentsUsed?: number;
   };
   evolutionRulesVersion?: 2;
@@ -411,7 +464,7 @@ export interface CareerState {
   clubDynamics?: Record<string, ClubDynamics>;
   /** Títulos anteriores que liberam copas continentais e supercopas. */
   clubHonors?: Record<string, string[]>;
-  /** Transferência aceita no mercado; só passa a valer na próxima temporada. */
+  /** Transferência já assinada, aguardando a data de apresentação. */
   pendingTransfer?: ContractOffer;
   /** Especialização escolhida na pré-temporada. */
   careerProfile?: string;

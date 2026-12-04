@@ -23,7 +23,11 @@ Três níveis de pressão ajustam observação, tempo, tolerância a erros, velo
 | Zona de Ouro | Janela menor de timing | Mesma avaliação temporal, janela própria |
 | Rastrear a Bola | Acompanhar a bola entre seis posições e indicar a última | Sequência visível, alvo final determinístico |
 
-Teclado: Tab/Enter em todos os botões, setas nos tabuleiros, Esc para pausa. Toque usa os mesmos elementos e regras. Foco visível e redução de movimento estão no CSS. Para modalidades de memória visual não há equivalência completa para pessoas cegas; isso permanece uma melhoria de acessibilidade, não uma capacidade alegada.
+Teclado e toque usam as mesmas ações. Use Tab e Enter para acionar os botões, setas para navegar nos tabuleiros e Esc para pausar ou retomar. A retomada passa por uma contagem regressiva de três segundos. Se a aba for ocultada durante a contagem, é preciso retomar de novo. O jogo fica pausado até o fim da contagem.
+
+O modo assistido roda o relógio a 65% da velocidade padrão, ampliando as janelas de observação e ação em aproximadamente 54%. A semente, o resultado e a pressão da competição continuam sujeitos às mesmas regras. O código, labirinto, pareamento, mapa de pressão e rastreamento usam pistas textuais durante a observação, com as mesmas informações exibidas no tabuleiro. Chute, passe e timing oferecem descrições em texto do estado em movimento.
+
+Nos copos, a assistência descreve a posição inicial da bola e as posições trocadas. Jogos de timing continuam sensíveis à latência de anúncio e as pistas temporárias de memória podem terminar antes de um leitor de tela concluir a leitura. Ainda falta validar a experiência com leitores de tela e pessoas cegas. O foco visível e a preferência de movimento reduzido são aplicados na interface. O som é opcional.
 
 ## Novas decisões e integração
 
@@ -38,5 +42,7 @@ Habilidade, intuição e misto filtram finais comuns; Mundiais mantêm seu conju
 As três cartas permanecem únicas e da posição correta mesmo quando o catálogo recente está esgotado. A troca gratuita de mão tem três usos por carreira e intervalo de duas temporadas, sem garantia de raridade. A semente e o contador ficam no save.
 
 `npm test` verifica as regras e integrações. `scripts/browser-game-features.mjs` exercita as 13 modalidades no celular com toque, teclado, pausa e confirmação; aceita `O_REI_PLAYWRIGHT_MODULE` para localizar Playwright e `O_REI_QA_URL` para a prévia. O estudo e as diferenças de adaptação estão em `research/rea-games-features.md`.
+
+Depois de `npm run build:local`, `node scripts/browser-arena-accessibility.mjs` verifica controles de 44 px, toque e teclado a 320 px, foco no resultado, pistas e derrota no modo assistido, pausa por visibilidade e retomada de três segundos.
 
 O REA foi usado para observar a carreira completa, os tutoriais e artefatos públicos. O O REI usa código, sequências e balanceamento próprios. Nos desafios de chance, o alvo é fixado antes da escolha; o resultado não é sorteado novamente após a jogada.

@@ -1,14 +1,16 @@
 "use client";
 
+import { useId, useState } from "react";
 import "./season-calendar.css";
 
-/** Presentation data only: the career engine owns dates, results and eligibility. */
+/** Presentation data only. The career engine owns dates, results and eligibility. */
 export interface SeasonCalendarFixture {
   id: string;
   date: string;
   phase: string;
   opponentName: string;
   opponentDivisionNote?: string;
+  playerAvailability?: string;
   status: "scheduled" | "played" | "postponed" | "cancelled";
   homeGoals?: number;
   awayGoals?: number;
@@ -23,6 +25,7 @@ export interface SeasonCalendarEdition {
   id: string;
   competitionName: string;
   category: string;
+  clubName?: string;
   format: "league" | "knockout";
   startDate: string;
   endDate: string;
@@ -40,67 +43,56 @@ export interface SeasonCalendarEdition {
   fixtures?: SeasonCalendarFixture[];
 }
 
+export interface SeasonCalendarQueueItem {
+  id: string;
+  date: string;
+  label: string;
+  kind: string;
+  pending?: boolean;
+}
+
+export interface SeasonCalendarBudgetItem {
+  label: string;
+  used: number;
+  limit: number;
+}
+
 export interface SeasonCalendarProps {
-  seasonStart: string;
-  seasonEnd: string;
+  seasonStart?: string;
+  seasonEnd?: string;
   currentDate: string;
   editions: SeasonCalendarEdition[];
   onAdvance?: () => void;
   advancing?: boolean;
+  advanceLabel?: string;
+  blockedReason?: string;
   simulatedDecisions?: number;
+  queue?: readonly SeasonCalendarQueueItem[];
+  budget?: readonly SeasonCalendarBudgetItem[];
 }
 
-const monthFormatter = new Intl.DateTimeFormat("pt-BR", { month: "short", timeZone: "UTC" });
-const dateFormatter = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
+const monthFormatter = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" });
+const dateFormatter = new Intl.DateTimeFormat("pt-BR", { dateStyle: "medium", timeZone: "UTC" });
+const shortDateFormatter = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", timeZone: "UTC" });
+const fixturesPerPage = 8;
 
-function parseDate(value: string): number | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+function formatDate(value?: string, formatter = dateFormatter) {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const date = new Date(`${value}T12:00:00Z`);
-  return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value ? null : date.getTime();
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? formatter.format(date) : null;
 }
 
-function formatDate(value?: string): string | null {
-  const timestamp = value ? parseDate(value) : null;
-  return timestamp === null ? null : dateFormatter.format(timestamp);
-}
-
-function percentBetween(start: number, end: number, value: number): number {
-  return end <= start ? 0 : Math.max(0, Math.min(100, ((value - start) / (end - start)) * 100));
-}
-
-function seasonMonths(start: number, end: number): Date[] {
-  const first = new Date(start);
-  const month = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), 1, 12));
-  const result: Date[] = [];
-  while (month.getTime() <= end && result.length < 18) {
-    result.push(new Date(month));
-    month.setUTCMonth(month.getUTCMonth() + 1);
-  }
-  return result;
-}
-
-function statusLabel(status: SeasonCalendarEdition["status"]): string {
-  return ({ scheduled: "Agendada", active: "Em andamento", eliminated: "Eliminado", champion: "Campeão", completed: "Encerrada" })[status];
-}
-
-function editionDetail(edition: SeasonCalendarEdition): string {
-  if (edition.status === "eliminated") {
-    const date = formatDate(edition.eliminatedAt);
-    return `${edition.eliminationReason || "Campanha encerrada"}${date ? ` · ${date}` : ""}`;
-  }
-  if (edition.format === "league") {
-    const rounds = `${edition.completedRounds ?? 0}/${edition.totalRounds ?? "?"} rodadas`;
-    const position = edition.position ? ` · ${edition.position}º lugar` : "";
-    const points = typeof edition.points === "number" ? ` · ${edition.points} pts` : "";
-    return `${edition.phase} · ${rounds}${position}${points}`;
-  }
-  const phases = edition.totalPhases ? ` · ${edition.completedPhases ?? 0}/${edition.totalPhases} fases` : "";
-  return `${edition.phase}${phases}`;
-}
+const statusLabel: Record<SeasonCalendarEdition["status"], string> = {
+  scheduled: "Agendada", active: "Em andamento", eliminated: "Eliminado", champion: "Campeão", completed: "Encerrada",
+};
 
 export function calendarPhaseLabel(phase: string) {
+  const groupRound = /^group-(\d+)$/.exec(phase)?.[1];
+  if (groupRound) return `Grupos · rodada ${groupRound}`;
+  const round = /^round-(\d+)$/.exec(phase)?.[1];
+  if (round) return `Rodada ${round}`;
   return ({ final: "Final", semifinal: "Semifinal", "round-of-8": "Quartas de final",
-    "round-of-16": "Oitavas de final", "round-of-32": "Fase de 32", "round-of-64": "Fase de 64" } as Record<string, string>)[phase] ?? phase;
+    "round-of-16": "Oitavas de final", "round-of-32": "16 avos de final", "round-of-64": "Fase de 64" } as Record<string, string>)[phase] ?? phase;
 }
 
 function fixtureLabel(fixture: SeasonCalendarFixture): string {
@@ -108,94 +100,131 @@ function fixtureLabel(fixture: SeasonCalendarFixture): string {
   if (fixture.status === "cancelled") return "Cancelado";
   if (fixture.status === "scheduled") return "Agendado";
   if (typeof fixture.homeGoals === "number" && typeof fixture.awayGoals === "number") {
-    const shootout = typeof fixture.homePenalties === 'number' && typeof fixture.awayPenalties === 'number'
-      ? ` · pênaltis ${fixture.homePenalties}–${fixture.awayPenalties}` : '';
-    const aggregate = typeof fixture.homeAggregate === 'number' && typeof fixture.awayAggregate === 'number'
-      ? ` · agregado ${fixture.homeAggregate}–${fixture.awayAggregate}` : '';
+    const shootout = typeof fixture.homePenalties === "number" && typeof fixture.awayPenalties === "number"
+      ? ` · pênaltis ${fixture.homePenalties}–${fixture.awayPenalties}` : "";
+    const aggregate = typeof fixture.homeAggregate === "number" && typeof fixture.awayAggregate === "number"
+      ? ` · agregado ${fixture.homeAggregate}–${fixture.awayAggregate}` : "";
     return `${fixture.homeGoals}–${fixture.awayGoals}${aggregate}${shootout}`;
   }
   return "Jogado";
 }
 
-export function SeasonCalendar({ seasonStart, seasonEnd, currentDate, editions, onAdvance, advancing = false, simulatedDecisions = 0 }: SeasonCalendarProps) {
-  const start = parseDate(seasonStart);
-  const end = parseDate(seasonEnd);
-  const now = parseDate(currentDate);
-  const validRange = start !== null && end !== null && end > start;
-  const months = validRange ? seasonMonths(start, end) : [];
+function FixtureArchive({ fixtures, name, currentDate }: {
+  fixtures: readonly SeasonCalendarFixture[];
+  name: string;
+  currentDate: string;
+}) {
+  const firstFuture = fixtures.findIndex((fixture) => fixture.date >= currentDate && fixture.status === "scheduled");
+  const [page, setPage] = useState<number>();
+  const totalPages = Math.ceil(fixtures.length / fixturesPerPage);
+  const shownPage = Math.min(totalPages - 1, page ?? Math.floor(Math.max(0, firstFuture) / fixturesPerPage));
+  const first = shownPage * fixturesPerPage;
+  return <details className="season-calendar__fixtures">
+    <summary aria-label={`Ver jogos de ${name}`}>Jogos <span>{fixtures.length}</span></summary>
+      <ol start={first + 1}>
+        {fixtures.slice(first, first + fixturesPerPage).map((fixture) => <li key={fixture.id}>
+          <time dateTime={fixture.date}>{formatDate(fixture.date, shortDateFormatter) ?? fixture.date}</time>
+          <span>
+            <b>{fixture.opponentName}</b>
+            <small>{calendarPhaseLabel(fixture.phase)}{fixture.isHome === undefined ? "" : fixture.isHome ? " · Em casa" : " · Fora"}</small>
+            {fixture.opponentDivisionNote && <small>{fixture.opponentDivisionNote}</small>}
+            {fixture.playerAvailability && <small>{fixture.playerAvailability}</small>}
+          </span>
+          <strong>{fixtureLabel(fixture)}</strong>
+        </li>)}
+      </ol>
+      {totalPages > 1 && <div className="season-calendar__pages">
+        <button type="button" disabled={!shownPage} onClick={() => setPage(shownPage - 1)} aria-label={`Jogos anteriores de ${name}`}>Anteriores</button>
+        <span aria-live="polite">{shownPage + 1} de {totalPages}</span>
+        <button type="button" disabled={shownPage >= totalPages - 1} onClick={() => setPage(shownPage + 1)} aria-label={`Próximos jogos de ${name}`}>Próximos</button>
+      </div>}
+  </details>;
+}
 
-  return <section className="season-calendar" aria-labelledby="season-calendar-title">
+function CompetitionRow({ edition, currentDate }: { edition: SeasonCalendarEdition; currentDate: string }) {
+  const isLeague = edition.format === "league";
+  const complete = isLeague ? edition.completedRounds : edition.completedPhases;
+  const total = isLeague ? edition.totalRounds : edition.totalPhases;
+  const canMeasure = typeof complete === "number" && typeof total === "number" && total > 0;
+  const progressLabel = isLeague ? "Rodadas concluídas" : "Etapas disputadas";
+  const finished = edition.status === "eliminated" || edition.status === "champion" || edition.status === "completed";
+  const nextDate = finished ? null : formatDate(edition.nextDate, shortDateFormatter);
+  const eliminatedAt = formatDate(edition.eliminatedAt, shortDateFormatter);
+  return <li className={`season-calendar__edition season-calendar__edition--${edition.status}`}>
+    <div className="season-calendar__identity">
+      <span className="season-calendar__category">{edition.category}{edition.clubName && ` · ${edition.clubName}`}</span>
+      <h3 title={edition.competitionName}>{edition.competitionName}</h3>
+      <p>{calendarPhaseLabel(edition.phase)}</p>
+      {isLeague && typeof edition.position === "number" && <p>{edition.position}º lugar{typeof edition.points === "number" && ` · ${edition.points} pts`}</p>}
+    </div>
+    <div className="season-calendar__timeline">
+      <div className="season-calendar__status-line">
+        <span className="season-calendar__status">{statusLabel[edition.status]}</span>
+        {nextDate && <small>Próximo <time dateTime={edition.nextDate}>{nextDate}</time></small>}
+      </div>
+      {canMeasure && <div className="season-calendar__progress">
+        <progress max={total} value={Math.min(complete, total)} aria-label={`${edition.competitionName} · ${progressLabel}`} />
+        <span>{complete}/{total} <span>{isLeague ? "rodadas" : "etapas"}</span></span>
+      </div>}
+      {edition.status === "eliminated" && <p className="season-calendar__elimination">{edition.eliminationReason ?? "Campanha encerrada"}{eliminatedAt && ` · ${eliminatedAt}`}</p>}
+      {!!edition.fixtures?.length && <FixtureArchive fixtures={edition.fixtures} name={edition.competitionName} currentDate={currentDate} />}
+    </div>
+  </li>;
+}
+
+export function SeasonCalendar({
+  seasonStart, seasonEnd, currentDate, editions, onAdvance, advancing = false,
+  advanceLabel, blockedReason, simulatedDecisions = 0, queue = [], budget,
+}: SeasonCalendarProps) {
+  const id = useId();
+  const month = formatDate(currentDate, monthFormatter);
+  const date = formatDate(currentDate);
+  const start = formatDate(seasonStart);
+  const end = formatDate(seasonEnd);
+  const pending = queue.some((item) => item.pending);
+  return <section className="season-calendar" aria-labelledby={id}>
     <header className="season-calendar__header">
       <div>
-        <span className="season-calendar__eyebrow">CARREIRA / CALENDÁRIO</span>
-        <h2 id="season-calendar-title">Temporada em andamento</h2>
-        <p>Competições, datas e caminho até a próxima decisão.</p>
+        <span className="season-calendar__eyebrow">Calendário</span>
+        <h2 id={id}>{month ?? "Agenda da carreira"}</h2>
+        {start && end && <p>{start} – {end}</p>}
       </div>
-      <div className="season-calendar__date" aria-label={`Data atual: ${formatDate(currentDate) ?? currentDate}`}>
-        <span>AGORA</span><strong>{formatDate(currentDate) ?? currentDate}</strong>
-      </div>
+      {date && <div className="season-calendar__date">
+        <span>{seasonStart ? "Data atual" : "Temporada"}</span>
+        <time dateTime={currentDate}>{date}</time>
+      </div>}
     </header>
-
-    {validRange && <div className="season-calendar__axis" aria-label={`Temporada de ${formatDate(seasonStart)} a ${formatDate(seasonEnd)}`}>
-      <span>COMPETIÇÃO</span>
-      <div className="season-calendar__months">{months.map((month) => <span key={month.toISOString()}><b>{monthFormatter.format(month).replace(".", "")}</b><small>{month.getUTCFullYear()}</small></span>)}</div>
-    </div>}
-
-    <div className="season-calendar__editions">
-      {editions.length === 0 && <p className="season-calendar__empty">Nenhuma competição elegível foi agendada para este período.</p>}
-      {editions.map((edition) => {
-        const editionStart = parseDate(edition.startDate);
-        const editionEnd = parseDate(edition.endDate);
-        const stopDate = edition.status === "eliminated" ? parseDate(edition.eliminatedAt ?? "") : now;
-        const windowStart = start !== null && end !== null && end > start && editionStart !== null ? Math.max(start, editionStart) : null;
-        const windowEnd = start !== null && end !== null && end > start && editionEnd !== null ? Math.min(end, editionEnd) : null;
-        const startPercent = windowStart !== null && start !== null && end !== null ? percentBetween(start, end, windowStart) : 0;
-        const endPercent = windowEnd !== null && start !== null && end !== null ? percentBetween(start, end, windowEnd) : 100;
-        const elapsedPercent = windowStart !== null && windowEnd !== null && stopDate !== null
-          ? percentBetween(windowStart, windowEnd, stopDate) : 0;
-        const nextDate = edition.status === "eliminated" || edition.status === "champion" || edition.status === "completed"
-          ? null : formatDate(edition.nextDate);
-        const progressLabel = edition.format === "league"
-          ? `${edition.completedRounds ?? 0} de ${edition.totalRounds ?? "?"} rodadas; barra indica ${Math.round(elapsedPercent)}% do calendário da competição transcorrido`
-          : `${edition.completedPhases ?? 0} de ${edition.totalPhases ?? "?"} fases concluídas`;
-        const fillPercent = edition.format === "league" ? elapsedPercent : edition.totalPhases
-          ? Math.max(0, Math.min(100, ((edition.completedPhases ?? 0) / edition.totalPhases) * 100)) : 0;
-
-        return <article className={`season-calendar__edition season-calendar__edition--${edition.status}`} key={edition.id}>
-          <div className="season-calendar__identity">
-            <span className="season-calendar__category">{edition.category}</span>
-            <h3>{edition.competitionName}</h3>
-            <p>{editionDetail(edition)}</p>
-            {nextDate && <small>Próximo jogo: <time dateTime={edition.nextDate}>{nextDate}</time></small>}
-          </div>
-          <div className="season-calendar__timeline">
-            <div className="season-calendar__track" role="progressbar" aria-label={`${edition.competitionName}: ${progressLabel}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fillPercent)}>
-              {validRange && <span className="season-calendar__span" style={{ left: `${startPercent}%`, width: `${Math.max(0, endPercent - startPercent)}%` }}>
-                <span className="season-calendar__fill" style={{ width: `${fillPercent}%` }} />
-              </span>}
-              {validRange && now !== null && <span className="season-calendar__today" style={{ left: `${percentBetween(start, end, now)}%` }} aria-hidden="true" />}
-            </div>
-            <span className="season-calendar__status">{edition.status === "champion" && <span aria-hidden="true">🏆 </span>}{statusLabel(edition.status)}</span>
-          </div>
-          {edition.fixtures && edition.fixtures.length > 0 && <details className="season-calendar__fixtures">
-            <summary>Ver jogos de {edition.competitionName}</summary>
-            <ol>{edition.fixtures.map((fixture) => <li key={fixture.id}>
-              <time dateTime={fixture.date}>{formatDate(fixture.date) ?? fixture.date}</time>
-              <span>{calendarPhaseLabel(fixture.phase)} · {fixture.isHome === undefined ? "" : fixture.isHome ? "Casa · " : "Fora · "}{fixture.opponentName}
-                {fixture.opponentDivisionNote && <small>{fixture.opponentDivisionNote}</small>}</span>
-              <strong>{fixtureLabel(fixture)}</strong>
-            </li>)}</ol>
-          </details>}
-        </article>;
-      })}
-    </div>
-
-    <footer className="season-calendar__footer">
-      <p>Você pode ter <strong>até 3 momentos em campo neste ano</strong>, conforme jogos, classificação e disponibilidade.</p>
-      {simulatedDecisions > 0 && <p role="status">{simulatedDecisions} decisão{simulatedDecisions === 1 ? '' : 'ões'} simulada{simulatedDecisions === 1 ? '' : 's'} após o limite de momentos jogáveis.</p>}
-      {onAdvance && <button type="button" onClick={onAdvance} disabled={advancing} aria-busy={advancing}>
-        {advancing ? "Avançando…" : "Avançar ao próximo marco"}<span aria-hidden="true"> →</span>
+    <div className="season-calendar__next">
+      <div>
+        <strong>{seasonStart ? pending ? "Decisão pendente" : "Temporada em andamento" : "Pré-temporada"}</strong>
+        {blockedReason && <p id={`${id}-blocked`} role="status">{blockedReason}</p>}
+      </div>
+      {onAdvance && <button className="season-calendar__advance" type="button" onClick={onAdvance}
+        disabled={Boolean(blockedReason) && !advancing}
+        aria-describedby={blockedReason ? `${id}-blocked` : undefined}>
+        {advanceLabel ?? (advancing ? "Pausar calendário" : seasonStart ? "Avançar calendário" : "Começar temporada")}
       </button>}
-    </footer>
+    </div>
+    {queue.length > 0 && <div className="season-calendar__queue" aria-label="Fila da agenda">
+      <h3>Próximos compromissos</h3>
+      <ul>{queue.slice(0, 5).map((item) => <li key={item.id}>
+        <time dateTime={item.date}>{formatDate(item.date, shortDateFormatter) ?? item.date}</time>
+        <span><b>{item.label}</b><small>{item.kind}{item.pending && " · Aguardando você"}</small></span>
+      </li>)}</ul>
+      {queue.length > 5 && <small>Mais {queue.length - 5} compromissos na agenda.</small>}
+    </div>}
+    {!!editions.length
+      ? <ul className="season-calendar__editions" aria-label="Competições">
+          {editions.map((edition) => <CompetitionRow key={edition.id} edition={edition} currentDate={currentDate} />)}
+        </ul>
+      : <p className="season-calendar__empty">{seasonStart
+        ? "Nenhuma competição foi agendada para este período."
+        : "As competições aparecem aqui ao iniciar a temporada."}</p>}
+    {!!(simulatedDecisions || budget?.length) && <footer className="season-calendar__footer">
+      {!!budget?.length && <dl className="season-calendar__budget" aria-label="Momentos da temporada">
+        {budget.map(({ label, used, limit }) => <div key={label}><dt>{label}</dt><dd>{used}/{limit}</dd></div>)}
+      </dl>}
+      {simulatedDecisions > 0 && <p>{simulatedDecisions} {simulatedDecisions === 1 ? "decisão simulada" : "decisões simuladas"} pelo limite de momentos jogáveis.</p>}
+    </footer>}
   </section>;
 }

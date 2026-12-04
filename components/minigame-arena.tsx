@@ -11,7 +11,8 @@ import './minigame-polish.css';
 import './minigame-arcade.css';
 
 const equipmentNames=['Bola','Chuteira','Taça','Estrela','Luva','Alvo','O Rei','Gol'];
-type Phase='tutorial'|'playing'|'paused'|'result';
+type Phase='tutorial'|'playing'|'paused'|'countdown'|'result';
+const assistedClockRate=.65;
 type Props={game:MiniGameDefinition;seed?:number;context?:string;difficulty?:Difficulty;challenge?:ChallengeContext;athlete?:{name:string;number:number;age:number;avatar?:AvatarIdentity};onFinish:(r:MiniResult)=>void;onClose?:()=>void;autoAdvance?:boolean;autoStart?:boolean};
 
 export function MiniGameArena({game,seed:providedSeed,context='treino',difficulty:lockedDifficulty,challenge,athlete,onFinish,onClose,autoAdvance=false,autoStart=false}:Props){
@@ -25,14 +26,20 @@ export function MiniGameArena({game,seed:providedSeed,context='treino',difficult
  const [phase,setPhase]=useState<Phase>(()=>autoStart?'playing':'tutorial');
  const [attempt,setAttempt]=useState(0);
  const [muted,setMuted]=useState(true);
+ const [assisted,setAssisted]=useState(false);
+ const [resumeCount,setResumeCount]=useState(3);
  const [restored,setRestored]=useState(false);
  const delivered=useRef(false);
  const grid=useRef<HTMLDivElement>(null);
+ const overlay=useRef<HTMLDivElement>(null);
+ const pauseButton=useRef<HTMLButtonElement>(null);
+ const confirmButton=useRef<HTMLButtonElement>(null);
+ const previousPhase=useRef(phase);
  const ready=!round.awaitingReveal&&round.elapsed>=round.preview;
  const storageKey=`o-rei:attempt:${context}:${game.id}:${seed}`;
  const challengeKey=JSON.stringify(challenge??{});
- const snapshot=useRef({round,phase,difficulty});
- snapshot.current={round,phase,difficulty};
+ const snapshot=useRef({round,phase,difficulty,assisted});
+ snapshot.current={round,phase,difficulty,assisted};
 
  useEffect(()=>{
   if(shouldPersist)try{
@@ -41,6 +48,7 @@ export function MiniGameArena({game,seed:providedSeed,context='treino',difficult
     const restoredDifficulty=forcedDifficulty??(saved.difficulty==='hard'?'hard':'standard');
     setRound({...saved.round,difficulty:restoredDifficulty,...(challenge?{challenge}:{})});
     setDifficulty(restoredDifficulty);
+    setAssisted(saved.assisted===true);
     setPhase(saved.round.done?'result':saved.phase==='tutorial'?'tutorial':'paused');
    }
   }catch{/* Preserve the career if this attempt is damaged. */}
@@ -59,25 +67,67 @@ export function MiniGameArena({game,seed:providedSeed,context='treino',difficult
   let frame=0,last=performance.now();
   // A troca de aba pode entregar um salto enorme de tempo. Nunca pule uma
   // sequência de memória por causa disso: a visibilidade já pausa o jogo.
-  const run=(now:number)=>{const delta=Math.min(100,Math.max(0,now-last));last=now;setRound(s=>tickRound(s,delta));frame=requestAnimationFrame(run)};
+  const run=(now:number)=>{
+   const delta=Math.min(100,Math.max(0,now-last));last=now;
+   if(!document.hidden)setRound(s=>tickRound(s,delta*(assisted?assistedClockRate:1)));
+   frame=requestAnimationFrame(run);
+  };
   frame=requestAnimationFrame(run);return()=>cancelAnimationFrame(frame);
+ },[phase,assisted]);
+ useEffect(()=>{
+  if(phase!=='countdown'||document.hidden)return;
+  const deadline=performance.now()+3000;
+  const timer=window.setInterval(()=>{
+   if(document.hidden)return;
+   const remaining=Math.ceil((deadline-performance.now())/1000);
+   if(remaining<=0)setPhase('playing');
+   else setResumeCount(remaining);
+  },1000);
+  return()=>window.clearInterval(timer);
  },[phase]);
+ useEffect(()=>{
+  if(phase==='paused'||phase==='countdown')pauseButton.current?.focus();
+  if(phase==='playing'&&previousPhase.current==='countdown')grid.current?.focus();
+  if(phase==='result')confirmButton.current?.focus();
+  previousPhase.current=phase;
+ },[phase]);
+ useEffect(()=>{
+  if(!isTraining)return;
+  const trap=(event:KeyboardEvent)=>{
+   if(event.key!=='Tab')return;
+   const focusable=Array.from(overlay.current?.querySelectorAll<HTMLElement>(
+    'button:not(:disabled), select:not(:disabled), input:not(:disabled), a[href]',
+   )??[]);
+   const first=focusable[0],last=focusable.at(-1);
+   if(!first||!last)return;
+   const active=document.activeElement;
+   if(!overlay.current?.contains(active)||active===(event.shiftKey?first:last)){
+    event.preventDefault();(event.shiftKey?last:first).focus();
+   }
+  };
+  document.addEventListener('keydown',trap);
+  return()=>document.removeEventListener('keydown',trap);
+ },[isTraining]);
  useEffect(()=>{
   if(!round.done)return;
   // O resultado precisa ficar visível antes de retornar à carreira. A exceção
   // de avanço automático ainda mostra a tela durante um intervalo legível.
   const delay=game.mode==='pressureMap'&&round.won?650:game.mode==='ticTacToe'?750:0;
   const reveal=window.setTimeout(()=>setPhase('result'),delay);
-  const advance=autoAdvance?window.setTimeout(finish,delay+3500):undefined;
+  const advance=autoAdvance?window.setTimeout(()=>{if(!document.hidden)finish();},delay+3500):undefined;
   return()=>{window.clearTimeout(reveal);if(advance!==undefined)window.clearTimeout(advance)};
  },[round.done,round.won,autoAdvance,game.mode]);
  useEffect(()=>{
-  const pause=()=>{if(document.hidden)setPhase(p=>p==='playing'?'paused':p)};
+  const pause=()=>{if(document.hidden)setPhase(p=>p==='playing'||p==='countdown'?'paused':p)};
   document.addEventListener('visibilitychange',pause);return()=>document.removeEventListener('visibilitychange',pause);
  },[]);
 
+ function togglePause(){
+  if(phase==='paused'&&!document.hidden){setResumeCount(3);setPhase('countdown');}
+  else if(phase==='playing'||phase==='countdown')setPhase('paused');
+ }
  function choose(value:number){
-  if(phase!=='playing')return;
+  if(phase!=='playing'||document.hidden)return;
   setRound(s=>actRound(s,value));
   if(!muted)try{
    const audio=new AudioContext(),osc=audio.createOscillator(),gain=audio.createGain();
@@ -86,7 +136,9 @@ export function MiniGameArena({game,seed:providedSeed,context='treino',difficult
  }
  useEffect(()=>{
   const key=(e:KeyboardEvent)=>{
-   if(e.key==='Escape'){setPhase(p=>p==='playing'?'paused':p==='paused'?'playing':p);return;}
+   if(e.key==='Escape'&&(phase==='playing'||phase==='paused'||phase==='countdown')){
+    e.preventDefault();if(!e.repeat)togglePause();return;
+   }
    if(phase!=='playing'||e.target instanceof HTMLSelectElement||e.target instanceof HTMLInputElement)return;
    if((game.mode==='timing'||game.mode==='goldZone'||game.mode==='throughPass')&&(e.code==='Space'||e.code==='Enter')){
     if(e.target instanceof HTMLButtonElement&&!/PARAR|SOLTAR PASSE/.test(e.target.textContent??''))return;
@@ -146,8 +198,29 @@ export function MiniGameArena({game,seed:providedSeed,context='treino',difficult
  const sceneNames:Record<MiniGameDefinition['mode'],string>={code:'SALA DE TÁTICA',cups:'TREINO DE ATENÇÃO',timing:'PRECISÃO EM CAMPO',maze:'ROTA ATÉ O GOL',ticTacToe:'DUELO TÁTICO',pairs:'MEMÓRIA DE VESTIÁRIO',puzzle:'PLANO DE JOGO',pressureMap:'CAMINHO DA TAÇA',goldZone:'NOITE DECISIVA',ballTrack:'POSSE DE BOLA',shot:'CARA A CARA',montyHall:'ARMÁRIOS DO VESTIÁRIO',throughPass:'CORREDOR DE PASSE'};
  const outcome=round.won?'OBJETIVO CUMPRIDO':game.mode==='cups'?'BOLA EM OUTRO CONE':game.mode==='shot'?'DEFESA DO GOLEIRO':game.mode==='throughPass'?'PASSE INTERCEPTADO':'JOGADA NÃO CONCLUÍDA';
  const errorMetric=round.errors>0?`${round.errors} erro${round.errors===1?'':'s'}`:round.won?'Sem erros':'Tentativa sem acerto';
+ let assistedCue:string|undefined;
+ if(assisted&&!round.awaitingReveal){
+  if(ready&&(game.mode==='timing'||game.mode==='goldZone'))assistedCue=Math.abs(markerAt(round)-target)<=width/2?'Dentro da faixa':'Fora da faixa';
+  if(ready&&game.mode==='throughPass')assistedCue=Math.abs(passMarker-pass.center)<=pass.width/2?'Corredor livre':'Fora do corredor';
+  if(ready&&game.mode==='shot')assistedCue=`Goleiro: ${directionLabels[keeperLane]}`;
+  if(!ready&&game.mode==='code')assistedCue=round.sequence.join(', ');
+  if(!ready&&game.mode==='maze')assistedCue=`Rota: ${round.sequence.map(index=>index+1).join(', ')}`;
+  if(!ready&&game.mode==='pairs')assistedCue=round.board.map((equipment,index)=>`${index+1}: ${equipmentNames[equipment]}`).join('; ');
+  if(!ready&&game.mode==='cups'){
+   const duration=cupSwapDuration(round);
+   const swaps=Math.min(round.swaps.length,Math.floor((round.elapsed-1000)/duration));
+   if(swaps<=0)assistedCue=`Bola no cone da posição ${round.target+1}`;
+   else {
+    const previous=cupPositions({...round,elapsed:1000+(swaps-1)*duration});
+    const [first,second]=round.swaps[swaps-1];
+    assistedCue=`Troca ${swaps}: posições ${previous[first]+1} e ${previous[second]+1}`;
+   }
+  }
+  if(!ready&&(game.mode==='pressureMap'||game.mode==='ballTrack')&&round.sequence[previewIndex]!==undefined)
+   assistedCue=`Casa ${round.sequence[previewIndex]+1}`;
+ }
 
- return <div className={isTraining?'arena-overlay':'arena-inline'} role={isTraining?'dialog':'region'} aria-modal={isTraining?true:undefined} aria-label={game.name}>
+ return <div ref={overlay} className={isTraining?'arena-overlay':'arena-inline'} role={isTraining?'dialog':'region'} aria-modal={isTraining?true:undefined} aria-label={game.name}>
   <section className={`arena arena-mode-${game.mode} arena-phase-${phase} ${round.errors > 0 ? 'arena-has-errors' : ''}`}>
    <header>{athlete&&<AvatarPreview identity={athlete.avatar} age={athlete.age} view="front" name={athlete.name} number={athlete.number} className="arena-athlete-avatar"/>}<small>{isTraining?'CENTRO DE TREINAMENTO':'DECISÃO DA CARREIRA'} · {sceneNames[game.mode]}</small><h2>{game.name}</h2>{onClose&&<button onClick={onClose}>Voltar ×</button>}</header>
    {phase==='tutorial'?<>
@@ -156,13 +229,20 @@ export function MiniGameArena({game,seed:providedSeed,context='treino',difficult
     {game.mode==='timing'&&challenge?.finishing!==undefined&&<p className="arena-attribute-note">{challenge.attributeLabel??"Finalização"} {challenge.finishing}: seus atributos influenciam a faixa de acerto desta decisão.</p>}
     {game.mode==='cups'&&challenge?.speed!==undefined&&<p className="arena-attribute-note">Velocidade {challenge.speed}: atletas rápidos acompanham uma troca a menos a partir de 80.</p>}
     {isTraining?<label>Dificuldade <select value={difficulty} onChange={e=>setDifficulty(e.target.value as Difficulty)}><option value="standard">Normal</option><option value="hard">Difícil</option></select></label>:<p className="arena-context"><strong>Pressão da decisão:</strong> {difficultyLabel(difficulty)}. Ela é definida pelo adversário e pelo tamanho da competição.</p>}
+    <label className="arena-assistance"><input type="checkbox" checked={assisted} onChange={event=>setAssisted(event.target.checked)} /> Modo assistido</label>
+    <p>O modo assistido desacelera o desafio e oferece pistas em texto quando disponíveis. Você ainda precisa acertar a jogada.</p>
     <button className="button button-primary" autoFocus onClick={start}>COMEÇAR</button>
    </>:phase==='result'?<div className={`arena-result ${round.won?'arena-won':'arena-lost'}`} aria-live="polite">
     <strong>{round.won?'VOCÊ VENCEU!':'NÃO FOI DESTA VEZ'}</strong><h3>{outcome}</h3><p>{round.feedback}</p>{game.mode==='cups'&&<div className="arcade-cup-reveal">{round.input.length>0&&<span>ESCOLHIDO <b>{round.input.at(-1)!+1}</b></span>}<span>BOLA <b>{round.target+1}</b></span></div>}{(game.mode==='timing'||game.mode==='goldZone')&&round.steps>0&&<div className="arcade-result-track" role="img" aria-label={`Marcador em ${Math.round(markerAt(round))} por cento; zona de acerto de ${Math.round(target-width/2)} a ${Math.round(target+width/2)} por cento`}><i style={{left:`${target-width/2}%`,width:`${width}%`}}/><b style={{left:`${markerAt(round)}%`}}/></div>}<p>{errorMetric} · {(result.elapsedMs/1000).toFixed(1)} segundos · pressão {difficultyLabel(difficulty)}</p>
-    {isTraining&&<button onClick={start}>TENTAR NOVAMENTE</button>}<button className="button button-primary" onClick={finish}>CONFIRMAR RESULTADO</button>
+    {isTraining&&<button onClick={start}>TENTAR NOVAMENTE</button>}<button ref={confirmButton} className="button button-primary" onClick={finish}>CONFIRMAR RESULTADO</button>
    </div>:<>
-    <div className="arena-toolbar"><span>{game.mode==='code'?`Etapa ${round.round} de 3`:game.mode==='throughPass'?`Tentativa ${round.round} de 3`:game.mode==='montyHall'?(round.input.length?'Ficar ou trocar':'Escolha uma chuteira'):round.draws?`Novo tabuleiro · ${round.draws} empate`:'Decisão única'} · {round.awaitingReveal?'PREPARE-SE':ready?'SUA VEZ':'OBSERVE'}</span><b>{Math.max(0,Math.ceil((round.limit-round.elapsed)/1000))}s</b><button onClick={()=>setPhase(p=>p==='paused'?'playing':'paused')}>{phase==='paused'?'RETOMAR':'PAUSAR'}</button><button aria-pressed={!muted} onClick={()=>setMuted(v=>!v)}>Som {muted?'desligado':'ligado'}</button></div>
-    {phase==='paused'?<div className="arena-paused"><h3>Jogo pausado</h3><p>O relógio e a jogada estão preservados.</p><button onClick={()=>setPhase('playing')}>RETOMAR</button></div>:<div className="arena-play" ref={grid} data-scene={game.mode}>
+    <div className="arena-toolbar"><span>{game.mode==='code'?`Etapa ${round.round} de 3`:game.mode==='throughPass'?`Tentativa ${round.round} de 3`:game.mode==='montyHall'?(round.input.length?'Ficar ou trocar':'Escolha uma chuteira'):round.draws?`Novo tabuleiro · ${round.draws} empate`:'Decisão única'} · {round.awaitingReveal?'PREPARE-SE':ready?'SUA VEZ':'OBSERVE'}</span><b>{Math.max(0,Math.ceil((round.limit-round.elapsed)/(assisted?assistedClockRate*1000:1000)))}s</b>{phase!=='paused'&&<button ref={pauseButton} onClick={togglePause}>{phase==='countdown'?'CANCELAR RETOMADA':'PAUSAR'}</button>}<button aria-pressed={!muted} onClick={()=>setMuted(v=>!v)}>Som {muted?'desligado':'ligado'}</button></div>
+    {phase==='paused'||phase==='countdown'?<div className="arena-paused"><h3>{phase==='countdown'?'Prepare-se':'Jogo pausado'}</h3>
+     {phase==='countdown'?<p role="status">Retomando em {resumeCount}s</p>:<>
+      <p>O relógio e a jogada estão preservados.</p><button ref={pauseButton} onClick={togglePause}>RETOMAR</button>
+     </>}
+    </div>:<div className="arena-play" ref={grid} tabIndex={-1} data-scene={game.mode}>
+     {assisted&&<div className="arena-assist-cue" role="status">{assistedCue}</div>}
      {(game.mode==='timing'||game.mode==='goldZone')&&<><div className={`arena-track ${game.mode==='goldZone'?'arena-track-gold':'arena-track-red'}`}><div className="arena-timing-segments" aria-hidden="true">{Array.from({length:14},(_,i)=><span key={i}/>)}</div><i style={{left:`${target-width/2}%`,width:`${width}%`}}/><b style={{left:`${markerAt(round)}%`}}/></div><button className="button button-primary" onClick={()=>choose(0)}>PARAR · ESPAÇO</button></>}
      {game.mode==='shot'&&<div className="arena-shot">
       <p className="arena-shot-cue">O goleiro está em movimento. Escolha o canto enquanto ele tenta te enganar.</p>
@@ -182,7 +262,7 @@ export function MiniGameArena({game,seed:providedSeed,context='treino',difficult
       <button className="button button-primary" disabled={!available} onClick={()=>choose(0)}>SOLTAR PASSE · ESPAÇO</button>
      </div>}
      {game.mode==='code'&&(round.awaitingReveal?<div className="arena-code-reveal">{round.round>1&&<p role="status">VOCÊ PASSOU PARA A PRÓXIMA ETAPA!</p>}<strong>Etapa {round.round} de 3</strong><p>Prepare-se para memorizar. O código fica visível por {(round.preview/1000).toLocaleString('pt-BR')} segundo{round.preview===1000?'':'s'}.</p><button className="button button-primary" autoFocus onClick={()=>setRound(s=>revealRound(s))}>REVELAR CÓDIGO</button></div>:<><div className="arena-code" aria-label={ready?`Sequência digitada: ${round.input.join(' ')||'vazia'}`:'Memorize o código'}>{ready?round.input.join('').padEnd(5,'·'):round.sequence.join('')}</div>{!ready&&<p className="arena-code-instruction">Observe os cinco números. Digite quando eles desaparecerem.</p>}<div className="arena-grid cols3">{Array.from({length:9},(_,i)=>button(i+1,i+1))}</div><button className="arena-code-backspace" disabled={!ready||!round.input.length} onClick={()=>choose(-1)}>APAGAR ÚLTIMO · ⌫</button></>)}
-     {game.mode==='cups'&&<div className="arena-cups" aria-label="Quatro cones de treinamento"><div className="arcade-pitch-line" aria-hidden="true"/>{cupPositions(round).map((position,id)=><button key={id} className={`${round.done&&id===round.target?'ball-found':''} ${round.done&&round.input.at(-1)===id?'cup-chosen':''}`} style={{left:`${position*25+12.5}%`,transitionDuration:`${cupSwapDuration(round)}ms`}} disabled={!ready} onClick={()=>choose(id)} aria-label={`Cone ${id+1}`}><span className={`arena-cup-ball arcade-ball ${round.elapsed<1000&&id===round.target?'ball-loading':''}`} aria-hidden="true"/><span className="arena-cup-shape"/><small>{round.done&&id===round.target?'BOLA':round.done&&round.input.at(-1)===id?'ESCOLHIDO':''}</small></button>)}</div>}
+     {game.mode==='cups'&&<div className="arena-cups" aria-label="Quatro cones de treinamento"><div className="arcade-pitch-line" aria-hidden="true"/>{cupPositions(round).map((position,id)=><button key={id} className={`${round.done&&id===round.target?'ball-found':''} ${round.done&&round.input.at(-1)===id?'cup-chosen':''}`} style={{left:`${position*25+12.5}%`,transitionDuration:`${cupSwapDuration(round)/(assisted?assistedClockRate:1)}ms`}} disabled={!ready} onClick={()=>choose(id)} aria-label={assisted?`Cone na posição ${position+1}`:`Cone ${id+1}`}><span className={`arena-cup-ball arcade-ball ${round.elapsed<1000&&id===round.target?'ball-loading':''}`} aria-hidden="true"/><span className="arena-cup-shape"/><small>{round.done&&id===round.target?'BOLA':round.done&&round.input.at(-1)===id?'ESCOLHIDO':assisted?`Posição ${position+1}`:''}</small></button>)}</div>}
      {game.mode==='pairs'&&<><div className="arena-grid arena-pairs cols4">{round.board.map((v,i)=>{const shown=!ready||round.open.includes(i)||round.matched.includes(i);return <button key={i} className={`${round.matched.includes(i)?'lit':''} ${shown?`equipment-${v}`:'equipment-hidden'}`} onClick={()=>choose(i)} disabled={!ready||phase!=='playing'||round.open.includes(i)||round.matched.includes(i)} aria-label={`Carta ${i+1}: ${shown?equipmentNames[v]:'oculta'}`}><span>{shown?equipmentNames[v]:'?'}</span></button>})}</div><div className="pairs-chances" role="status" aria-label={`${Math.max(0,mistakeLimit(round)-round.errors)} chances restantes`}>{Array.from({length:mistakeLimit(round)},(_,i)=><span key={i} className={i<round.errors?'used':'available'} aria-hidden="true"/> )}</div></>}
      {game.mode==='puzzle'&&<div className="arena-grid arena-puzzle cols3">{round.board.map((v,i)=>button(i,v||'◇',!v))}</div>}
      {game.mode==='maze'&&<><p className="arena-maze-instruction">{ready?'A bola marca o início: siga a rota que você memorizou até o gol.':'A bola é o início. Memorize a única trilha verde até o gol.'}</p><div className="arena-grid arena-maze" style={{gridTemplateColumns:`repeat(${Math.sqrt(round.board.length)},minmax(0,1fr))`}}>{round.board.map((_,i)=>{const goal=i===round.sequence.at(-1),ball=i===(round.input.at(-1)??round.sequence[0]);return <button key={i} className={`${!ready&&round.sequence.includes(i)||round.input.includes(i)?'lit':''} ${goal?'maze-goal':''} ${ball?'maze-ball':''}`} onClick={()=>choose(i)} disabled={!ready||phase!=='playing'} aria-label={goal?`Casa ${i+1}, gol`:ball?`Casa ${i+1}, bola, início`:`Casa ${i+1}`}><span aria-hidden="true"/></button>})}</div></>}

@@ -1,0 +1,8 @@
+# Evolução, aposentadoria e legado
+
+- A carta de pré-temporada ocupa a escolha anual. O save registra a temporada aplicada e o catálogo esconde cartas que só atingiriam atributos no teto. O Radar de Evolução em saves antigos ocupa a mesma escolha. O crescimento calculado no fechamento da temporada é automático.
+- A calibração vigente preserva o crescimento por desempenho, a vantagem inicial geracional e o declínio físico atual da versão 2. A tabela etária proposta no Prompt 10 depende de nova calibração por posição.
+- A aposentadoria continua aos 38, 40 ou 42 anos conforme o atributo físico. O fechamento guarda data e idade. A partida de despedida e o modo com idade fixa dependem de aprovação.
+- A temporada datada guarda a identidade do torneio, o campeão e a data do resultado. Os troféus da base permanecem na ficha juvenil. Títulos de saves antigos sem edição identificável mantêm a temporada e o nome registrados. A galeria mantém os prêmios individuais em registros próprios.
+- O ranking local anterior permanece sob a fórmula 1 (Glória). A fórmula 2 soma 10 por gol profissional de clube, 7 por assistência, 200 por primeira divisão, 150 por copa nacional principal, 500 por continental principal, 800 por Copa do Mundo de seleções, 100 por acesso, 80 por prêmio individual e 5 por ponto de melhor idolatria. As quatro competições continentais de classificação para o Mundial de Clubes são as principais. Estaduais, supercopas, segundas divisões, torneios continentais secundários e o Mundial de Clubes têm peso zero. A base, a vida pessoal e a atividade pública ficam fora da pontuação.
+- As marcas exibidas vêm da carreira. Comparações externas dependem de registros com métrica, recorte, data e fonte verificáveis.

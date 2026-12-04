@@ -2,6 +2,7 @@ import { avatarUniformKit, toSceneAvatar } from './avatar';
 import { decodeSave, SAVE_KEY, writeSave, type SaveEnvelope } from './persistence';
 import { careerSceneTemplate, parseCheckpoint, sceneSeed, type FrozenMoment, type SpecialCheckpoint } from './special3d';
 import { debutMomentDate } from './onboarding';
+import { injuryUnavailableUntil } from './eligibility';
 import type { CareerState } from './types';
 
 const PREFIX = 'o-rei:special3d:';
@@ -14,9 +15,11 @@ export function pendingSpecialContext(career: CareerState): FrozenMoment | null 
   const player = career.player;
   const avatar = toSceneAvatar(player.avatar, avatarUniformKit(player.avatar), player.shirtNumber, player.name, player.age);
   if (career.onboarding?.stage === 'debut') {
+    const date = debutMomentDate(career.season);
+    if (injuryUnavailableUntil(career, date)) return null;
     const momentId = career.onboarding.debutMomentId ?? `debut:${player.id}:${career.season}`;
     const attributes = career.onboarding.debutAttributesSnapshot ?? player.attributes;
-    return { version: 1, momentId, fixtureId: `debut-fixture:${player.id}:${career.season}`, date: debutMomentDate(career.season),
+    return { version: 1, momentId, fixtureId: `debut-fixture:${player.id}:${career.season}`, date,
       seed: sceneSeed(career.seed, `season:${career.season}`, momentId), minute: 68, homeGoals: 0, awayGoals: 0,
       finishing: player.position === 'GOL' ? attributes.reflexo : attributes.finalizacao,
       speed: attributes.velocidade, power: attributes.forca, playerId: player.id,

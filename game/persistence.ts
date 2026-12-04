@@ -7,15 +7,24 @@ import { parseAvatarIdentity, validateAthleteName } from './avatar';
 import { parseTrialState, parseYouthRecord } from './onboarding';
 import { countries } from './countries';
 import { mentalPublicSchema } from './mental-public';
+import { validateLeisure } from './leisure';
+import { validateShopWallet } from './shop-rules';
+import { validateEligibility } from './eligibility';
+import { validateCareerContracts } from './contracts';
 
 const finite=z.number().finite();
+const civilDate=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value)=>{
+  const parsed=Date.parse(`${value}T00:00:00Z`);
+  return Number.isFinite(parsed)&&new Date(parsed).toISOString().slice(0,10)===value;
+},'Data civil inválida');
 const quality=z.number().int().min(0).max(100);
 const avatarSchema=z.object({version:z.literal(1),skinTone:z.enum(['claro','medio','escuro','retinto']),face:z.enum(['oval','angular','redondo']),eyes:z.enum(['castanho','mel','verde','azul']),brows:z.enum(['suave','marcada']),hairStyle:z.enum(['curto','crespo','medio','raspado']),hairColor:z.enum(['preto','castanho','loiro','ruivo']),beard:z.enum(['nenhuma','rala','cheia']),accessory:z.enum(['nenhum','faixa','munhequeira']),uniform:z.enum(['verde','azul','vermelho','branco','dourado']).optional(),nickname:z.string().min(2).max(24).optional()}).strict();
 const qualitiesSchema=z.object({pass:quality,shot:quality,control:quality});
 const trialSchema=z.object({version:z.literal(1),seed:finite,position:z.enum(['GOL','MEI','ATA']),phase:z.enum(['tutorial','active','review','confirmed']),attempt:z.union([z.literal(1),z.literal(2)]),taskIndex:z.number().int().min(0).max(3),scores:qualitiesSchema.partial(),attempts:z.array(qualitiesSchema).max(2),processedActionIds:z.array(z.string().min(1).max(120)).max(6)}).strict();
 const youthSchema=z.object({version:z.literal(1),id:z.string(),playerId:z.string(),clubId:z.string(),position:z.enum(['GOL','MEI','ATA']),qualities:qualitiesSchema,score:quality,promotionAge:z.number().int().min(16).max(19),technicalBonus:z.union([z.literal(0),z.literal(1),z.literal(3),z.literal(5)]),fameBonus:z.union([z.literal(0),z.literal(2),z.literal(4),z.literal(6)]),narrativeTier:z.string(),youthSeasons:z.number().int().min(2).max(5),youthGoals:z.number().int().min(0),trophies:z.array(z.object({id:z.string(),competitionId:z.string(),title:z.string()})).max(3),initialFame:z.number().int().min(0).max(14),clubPotential:quality}).strict();
-const debutActionSchema=z.enum(['received','intercepted','goal','saved','blocked','post','wide','short','keeperCatch','keeperMiss']);
-const debutResultSchema=z.object({version:z.literal(1),momentId:z.string(),fixtureId:z.string(),attemptsUsed:z.number().int().min(1).max(2),actionResults:z.array(debutActionSchema).min(1).max(4),scoreDelta:z.object({home:z.number().int().min(0).max(1),away:z.literal(0)}),scorerId:z.string().optional(),assisterId:z.string().optional(),outcome:debutActionSchema,completedAt:z.string().regex(/^\d{4}-\d{2}-\d{2}T23:59:00\.000Z$/)}).passthrough();
+const physicalActionSchema=z.enum(['received','returned','intercepted','goal','saved','blocked','post','wide','short','keeperCatch','keeperMiss']);
+const physicalResultSchema=z.object({version:z.literal(1),momentId:z.string().min(1),fixtureId:z.string().min(1),attemptsUsed:z.number().int().min(1).max(2),actionResults:z.array(physicalActionSchema).min(1).max(6),scoreDelta:z.object({home:z.number().int().min(0).max(1),away:z.literal(0)}).strict(),scorerId:z.string().optional(),assisterId:z.string().optional(),outcome:physicalActionSchema,completedAt:z.string().regex(/^\d{4}-\d{2}-\d{2}T23:59:00\.000Z$/)}).strict();
+const debutResultSchema = physicalResultSchema.passthrough();
 const debutAttributeValue = z.number().int().min(1).max(99);
 const debutAttributesSchema = z.object({
   reflexo: debutAttributeValue, elasticidade: debutAttributeValue, posicionamento: debutAttributeValue,
@@ -23,22 +32,17 @@ const debutAttributesSchema = z.object({
   velocidade: debutAttributeValue, passe: debutAttributeValue, finalizacao: debutAttributeValue,
   drible: debutAttributeValue, cabecada: debutAttributeValue, forca: debutAttributeValue,
 }).strict();
-const onboardingSchema=z.object({version:z.literal(1),stage:z.enum(['trial','debut','complete']),trial:trialSchema,profile:z.enum(['equilibrado','matador','arrancador','coletivo','armador','condutor','organizador','reflexos','antecipador','comandante']),youth:youthSchema.optional(),debut:debutResultSchema.optional(),debutMomentId:z.string().optional(),debutAttributesSnapshot:debutAttributesSchema.optional(),debutRating:z.number().min(0).max(10).optional(),sportsMomentsUsed:z.number().int().min(0).max(3).optional()}).strict();
+const onboardingSchema=z.object({version:z.literal(1),stage:z.enum(['trial','debut','complete']),trial:trialSchema,profile:z.enum(['equilibrado','matador','arrancador','coletivo','armador','condutor','organizador','reflexos','antecipador','comandante']),youth:youthSchema.optional(),debut:debutResultSchema.optional(),debutMomentId:z.string().optional(),debutAttributesSnapshot:debutAttributesSchema.optional(),debutRating:z.number().min(0).max(10).optional(),sportsMomentsUsed:z.number().int().min(0).max(3).optional(),debutMissedForInjury:z.object({date:civilDate,availableOn:civilDate}).strict().optional()}).strict();
 const eventSchema=z.object({id:z.string(),title:z.string(),copy:z.string(),mentalTemplate:z.enum(['press-rumor','press-publication','press-contract','press-obligation']).optional(),choices:z.array(z.object({label:z.string()}).passthrough()).min(1)}).passthrough();
 const seasonSchema=z.object({season:finite,games:finite,goals:finite,assists:finite,cleanSheets:finite,events:z.array(eventSchema)}).passthrough();
 const offerSchema=z.object({clubId:z.string(),monthlySalary:finite.nonnegative(),seasons:finite,role:z.enum(['promessa','rotacao','titular','estrela']),expectedMinutes:finite,idolatryChange:finite,kind:z.enum(['transfer','loan']).optional()}).passthrough();
 const marketSchema=z.object({season:finite,offers:z.array(offerSchema),renewal:offerSchema,phase:z.enum(['preference','offers']).optional(),kind:z.enum(['transfer','loan']).optional(),preferredCountry:z.string().optional()}).passthrough();
-const civilDate=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value)=>{
-  const parsed=Date.parse(`${value}T00:00:00Z`);
-  return Number.isFinite(parsed)&&new Date(parsed).toISOString().slice(0,10)===value;
-},'Data civil inválida');
+
 const momentScoreSchema=z.object({home:z.number().int().nonnegative(),away:z.number().int().nonnegative()}).strict();
 const fixtureSchema=z.object({id:z.string().min(1),date:civilDate,homeId:z.string().min(1),awayId:z.string().min(1),editionId:z.string().min(1),phase:z.string().min(1),status:z.enum(['scheduled','complete']),decisive:z.boolean(),score:z.object({home:z.number().int().nonnegative(),away:z.number().int().nonnegative(),aggregate:momentScoreSchema.optional(),extraTime:z.object({home:z.number().int().nonnegative(),away:z.number().int().nonnegative()}).optional(),penalties:z.object({home:z.number().int().nonnegative(),away:z.number().int().nonnegative()}).optional()}).optional()}).strict();
 const editionSchema=z.object({id:z.string().min(1),competitionId:z.string().min(1),seasonId:z.string().min(1),start:civilDate,end:civilDate,participants:z.array(z.string().min(1)).min(2),fixtures:z.array(fixtureSchema),standings:z.array(z.object({clubId:z.string(),position:finite,points:finite}).passthrough()),status:z.enum(['scheduled','active','complete']),winnerId:z.string().optional(),format:z.enum(['league','knockout','external']),seed:finite,pointsForWin:finite,tiePolicy:z.enum(['extraTimeAndPenalties','penalties']).optional(),scoringModel:z.literal('knockout-v2').optional(),eliminated:z.record(z.string(),z.object({date:civilDate,fixtureId:z.string()})),currentRound:z.number().int().nonnegative(),roundByes:z.array(z.string())}).strict();
 const stintSchema=z.object({id:z.string().min(1),clubId:z.string().min(1),contractId:z.string().min(1),start:civilDate,end:civilDate.optional()}).strict();
 const momentStatsSchema=z.object({goals:z.number().int().nonnegative(),assists:z.number().int().nonnegative(),saves:z.number().int().nonnegative()}).strict();
-const physicalActionSchema=z.enum(['received','returned','intercepted','goal','saved','blocked','post','wide','short','keeperCatch','keeperMiss']);
-const physicalResultSchema=z.object({version:z.literal(1),momentId:z.string().min(1),fixtureId:z.string().min(1),attemptsUsed:z.number().int().min(1).max(2),actionResults:z.array(physicalActionSchema).min(1).max(6),scoreDelta:z.object({home:z.number().int().min(0).max(1),away:z.literal(0)}).strict(),scorerId:z.string().optional(),assisterId:z.string().optional(),outcome:physicalActionSchema,completedAt:z.string().regex(/^\d{4}-\d{2}-\d{2}T23:59:00\.000Z$/)}).strict();
 const momentResultSchema=z.object({version:z.literal(1),momentId:z.string().min(1),fixtureId:z.string().min(1),gameId:z.string().min(1),won:z.boolean(),attemptsUsed:z.number().int().min(1).max(3),outcome:z.enum(['goal','assist','save','pass','miss']),scoreAtMoment:momentScoreSchema,scoreDelta:momentScoreSchema,finalScore:z.object({home:z.number().int().nonnegative(),away:z.number().int().nonnegative(),aggregate:momentScoreSchema.optional(),extraTime:momentScoreSchema.optional(),penalties:momentScoreSchema.optional()}),playerStats:momentStatsSchema,scorerId:z.string().optional(),assisterId:z.string().optional(),completedAt:z.string(),physicalResult:physicalResultSchema.optional()}).strict().superRefine((result,ctx)=>{
   const p=result.physicalResult;
   if(!p)return;
@@ -52,7 +56,7 @@ const momentResultSchema=z.object({version:z.literal(1),momentId:z.string().min(
     ctx.addIssue({code:'custom',message:'Resultado físico 3D incompatível'});
 });
 const momentSchema=z.object({version:z.literal(1),id:z.string().min(1),fixtureId:z.string().min(1),editionId:z.string().min(1),seasonId:z.string().min(1),playerId:z.string().min(1),playerClubId:z.string().min(1),position:z.enum(['ATA','MEI','GOL']),minute:z.number().int().min(1).max(90),score:momentScoreSchema,aggregate:momentScoreSchema.optional(),objective:z.enum(['scoreToEqualize','scoreToWin','score','assist','createChance','protectLead']),sceneTemplateId:z.string().min(1),effectiveAttributesSnapshot:z.record(z.string(),finite),attemptsUsed:z.number().int().min(0).max(3),phase:z.enum(['pending','resolved']),mode:z.enum(['normal','special3d']),seed:finite,resolved:momentResultSchema.optional()}).strict();
-const appearanceSchema=z.object({clubId:z.string().min(1),played:z.boolean(),role:z.enum(['promessa','rotacao','titular','estrela']),expectedMinutes:finite,injured:z.boolean()}).strict();
+const appearanceSchema=z.object({clubId:z.string().min(1),played:z.boolean(),role:z.enum(['promessa','rotacao','titular','estrela']),expectedMinutes:finite,injured:z.boolean(),contractId:z.string().min(1).optional(),reason:z.enum(['injury','suspension','bench']).optional()}).strict();
 const socialPersonSchema=z.object({id:z.string().min(1),givenName:z.string().min(1).max(40),surname:z.string().min(1).max(40),born:civilDate,
  avatar:z.object({skin:z.string(),hair:z.string(),shirt:z.string()}).strict(),occupation:z.string().max(80),
  preference:z.enum(['conversa','futebol','musica']),limits:z.array(z.string().max(100)),affinity:finite.min(0).max(100),
@@ -79,7 +83,7 @@ const socialLifeSchema=z.object({version:z.literal(1),people:z.array(socialPerso
  .refine((life)=>new Set(life.family?.children.map((child)=>child.id)).size===(life.family?.children.length??0),'Criança duplicada')
  .refine((life)=>new Set(life.family?.plans.map((plan)=>plan.id)).size===(life.family?.plans.length??0),'Plano familiar duplicado');
 const attentionHistorySchema=z.array(z.object({seasonId:z.string().min(1),worldCupCalled:z.boolean(),worldCupPending:z.boolean().optional(),used:z.object({card:z.array(z.string()),social:z.array(z.string()),dilemma:z.array(z.string()),sport:z.array(z.string()),retrospective:z.array(z.string())})}).passthrough());
-const datedSeasonSchema=z.object({version:z.literal(1),calendar:z.object({season:z.object({id:z.string().min(1),startDate:civilDate,endDate:civilDate,competitionSeason:z.enum(['calendar','european'])}),currentDate:civilDate,editions:z.array(editionSchema)}),attention:z.object({seasonId:z.string(),worldCupPending:z.boolean().optional(),worldCupCalled:z.boolean(),used:z.object({card:z.array(z.string()),social:z.array(z.string()),dilemma:z.array(z.string()),sport:z.array(z.string()),retrospective:z.array(z.string())})}).passthrough(),monthly:z.object({wallet:finite,happiness:finite,fatigue:finite,fame:finite,followers:finite,monthlySalary:finite,recurringCosts:z.array(z.object({id:z.string(),amount:finite,active:z.boolean()})),effects:z.array(z.object({id:z.string(),startsAt:civilDate,endsAt:civilDate,mood:z.string()})),processedMonths:z.array(z.string()),processedActionIds:z.array(z.string()),ledger:z.array(z.object({id:z.string(),monthId:z.string(),kind:z.string(),amount:finite,balanceAfter:finite}))}).passthrough(),clubStints:z.array(stintSchema),startingAge:finite,birthday:z.string().regex(/^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/),eventActions:z.array(z.object({id:z.string(),date:civilDate,kind:z.enum(['fixture','event','birthday']),happinessDelta:finite.optional(),fatigueDelta:finite.optional(),fameDelta:finite.optional(),followerDelta:finite.optional(),walletDelta:finite.optional()})),pendingFixtureId:z.string().optional(),pendingMoment:momentSchema.optional(),momentResults:z.array(momentResultSchema).optional(),fixtureAppearances:z.record(z.string(),appearanceSchema).optional(),simulatedDecisions:z.array(z.string()).optional(),pendingEventId:z.string().optional(),eventPlan:z.array(z.object({id:z.string(),date:civilDate,kind:z.enum(['social','dilemma']),event:eventSchema,shown:z.boolean()})),processedCommandIds:z.array(z.string()),lastMonthReport:z.object({month:z.string(),matches:finite,salary:finite,delayMs:finite}).optional()}).strict().superRefine((dated,ctx)=>{
+const datedSeasonSchema=z.object({version:z.literal(1),annualCardUnavailable:z.boolean().optional(),worldCupSelection:z.object({date:civilDate,status:z.enum(['called','not-called']),score:finite,threshold:finite,effectiveOvr:finite,rating:finite,minutes:finite,reason:z.enum(['selected','ovr','score','injury','legacy'])}).strict().optional(),calendar:z.object({season:z.object({id:z.string().min(1),startDate:civilDate,endDate:civilDate,competitionSeason:z.enum(['calendar','european'])}),currentDate:civilDate,editions:z.array(editionSchema)}),attention:z.object({seasonId:z.string(),worldCupPending:z.boolean().optional(),worldCupCalled:z.boolean(),used:z.object({card:z.array(z.string()),social:z.array(z.string()),dilemma:z.array(z.string()),sport:z.array(z.string()),retrospective:z.array(z.string())})}).passthrough(),monthly:z.object({wallet:finite,happiness:finite,fatigue:finite,fame:finite,followers:finite,monthlySalary:finite,recurringCosts:z.array(z.object({id:z.string(),amount:finite,active:z.boolean()})),effects:z.array(z.object({id:z.string(),startsAt:civilDate,endsAt:civilDate,mood:z.string()})),processedMonths:z.array(z.string()),processedActionIds:z.array(z.string()),ledger:z.array(z.object({id:z.string(),monthId:z.string(),kind:z.string(),amount:finite,balanceAfter:finite}))}).passthrough(),clubStints:z.array(stintSchema),startingAge:finite,birthday:z.string().regex(/^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/),eventActions:z.array(z.object({id:z.string(),date:civilDate,kind:z.enum(['fixture','event','birthday']),happinessDelta:finite.optional(),fatigueDelta:finite.optional(),fameDelta:finite.optional(),followerDelta:finite.optional(),walletDelta:finite.optional()})),pendingFixtureId:z.string().optional(),pendingMoment:momentSchema.optional(),momentResults:z.array(momentResultSchema).optional(),fixtureAppearances:z.record(z.string(),appearanceSchema).optional(),simulatedDecisions:z.array(z.string()).optional(),pendingEventId:z.string().optional(),eventPlan:z.array(z.object({id:z.string(),date:civilDate,kind:z.enum(['social','dilemma']),event:eventSchema,shown:z.boolean()})),processedCommandIds:z.array(z.string()),lastMonthReport:z.object({month:z.string(),matches:finite,salary:finite,delayMs:finite}).optional()}).strict().superRefine((dated,ctx)=>{
   const editionIds=new Set<string>(),fixtureIds=new Set<string>();
   if(dated.calendar.currentDate<dated.calendar.season.startDate||dated.calendar.currentDate>dated.calendar.season.endDate)ctx.addIssue({code:'custom',message:'Data do calendário fora da temporada'});
   if(dated.attention.seasonId!==dated.calendar.season.id)ctx.addIssue({code:'custom',message:'Orçamento pertence a outra temporada'});
@@ -127,6 +131,9 @@ const datedSeasonSchema=z.object({version:z.literal(1),calendar:z.object({season
 });
 const careerSchema=z.object({
  mentalPublic:mentalPublicSchema.optional(),
+ contentIntensity:z.enum(['standard','gentle']).optional(),
+ contentHistory:z.array(z.object({eventId:z.string().min(1),templateId:z.string().min(1),version:z.number().int().positive(),
+   season:z.number().int(),date:civilDate,choice:z.number().int().nonnegative(),npcId:z.string().min(1).optional()}).strict()).optional(),
  seed:finite,season:finite,balance:finite,history:z.array(seasonSchema),
  lastCalendarDate:civilDate.optional(),
  datedSeason:datedSeasonSchema.optional(),clubStints:z.array(stintSchema).optional(),attentionHistory:attentionHistorySchema.optional(),
@@ -195,6 +202,9 @@ export function decodeSave(raw: string): SaveEnvelope {
     throw new Error('Save incompatível ou danificado. O arquivo original foi preservado.');
   }
   if (parsed.version === 8 && parsed.flow && (!Array.isArray(parsed.flow.eventQueue) || !Array.isArray(parsed.flow.finalQueue))) throw new Error('Etapa do save inválida.');
+  if (career.retirement && (!civilDate.safeParse(career.retirement.date).success
+    || !Number.isInteger(career.retirement.age) || career.retirement.age !== career.player.age))
+    throw new Error('Registro de aposentadoria inválido.');
   if (career.player.avatar) parseAvatarIdentity(career.player.avatar, career.player.age);
   if (career.onboarding) {
     validateAthleteName(career.player.name);
@@ -205,7 +215,9 @@ export function decodeSave(raw: string): SaveEnvelope {
       const youth = parseYouthRecord(career.onboarding.youth);
       if (youth.playerId !== career.player.id || youth.clubId !== career.initialClubId || youth.position !== career.player.position) throw new Error('Base juvenil não pertence a esta carreira.');
     }
-    if (career.onboarding.stage === 'complete') {
+    const missed = career.onboarding.debutMissedForInjury;
+    if (missed && (career.onboarding.stage !== 'complete' || career.onboarding.debut || career.onboarding.sportsMomentsUsed !== 0 || missed.availableOn <= missed.date)) throw new Error('Registro da estreia inválido.');
+    if (career.onboarding.stage === 'complete' && !missed) {
       const debut = career.onboarding.debut;
       if (!debut || debut.momentId !== career.onboarding.debutMomentId || !debut.momentId.startsWith(`debut:${career.player.id}:`) || career.onboarding.sportsMomentsUsed !== 1 || debut.actionResults.at(-1) !== debut.outcome || debut.scoreDelta.home !== (debut.outcome === 'goal' ? 1 : 0) || debut.scoreDelta.away !== 0) throw new Error('Estreia incompleta.');
       if (career.player.position === 'GOL' ? !['keeperCatch','keeperMiss','intercepted','short'].includes(debut.outcome) : !['goal','saved','blocked','post','wide','intercepted','short'].includes(debut.outcome)) throw new Error('Resultado de estreia incompatível com a posição.');
@@ -228,10 +240,12 @@ export function decodeSave(raw: string): SaveEnvelope {
     const segments = dated.monthly.salarySegments;
     if (segments !== undefined) {
       const nextCivilDay = (day:string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0,10);
-      if (!Array.isArray(segments) || !segments.length || segments[0].startsAt !== dated.calendar.season.startDate
+      if (!Array.isArray(segments) || !segments.length
+        || segments[0].startsAt !== dated.calendar.season.startDate && !dated.clubStints.some((stint: {start:string}) => stint.start === segments[0].startsAt)
         || new Set(segments.map((item:{id:string})=>item.id)).size !== segments.length
-        || segments.some((item:{id:string;startsAt:string;endsAt?:string;monthlySalary:number},index:number)=>
+        || segments.some((item:{id:string;startsAt:string;endsAt?:string;contractEndsAt?:string;monthlySalary:number},index:number)=>
           !item.id || !civilDate.safeParse(item.startsAt).success || (item.endsAt && !civilDate.safeParse(item.endsAt).success)
+          || (item.contractEndsAt !== undefined && !civilDate.safeParse(item.contractEndsAt).success)
           || !Number.isFinite(item.monthlySalary) || item.monthlySalary < 0
           || (item.endsAt && item.endsAt < item.startsAt)
           || item.startsAt < dated.calendar.season.startDate || item.startsAt > dated.calendar.season.endDate
@@ -242,7 +256,12 @@ export function decodeSave(raw: string): SaveEnvelope {
   }
   if (career.monthlyLedger && new Set(career.monthlyLedger.map((item:{id:string})=>item.id)).size !== career.monthlyLedger.length)
     throw new Error('Extrato mensal duplicado. O arquivo original foi preservado.');
-  return { version: 8, career: translateCompetitionLabels({ ...career, saveVersion: 8 }) as CareerState, flow: parsed.version === 8 ? translateCompetitionLabels(parsed.flow) as CareerFlow|undefined : undefined };
+  const restored = translateCompetitionLabels({ ...career, saveVersion: 8 }) as CareerState;
+  validateLeisure(restored);
+  validateShopWallet(restored);
+  validateEligibility(restored);
+  validateCareerContracts(restored);
+  return { version: 8, career: restored, flow: parsed.version === 8 ? translateCompetitionLabels(parsed.flow) as CareerFlow|undefined : undefined };
 }
 export function readSave(storage: Pick<Storage,'getItem'>): { save?: SaveEnvelope; warning?: string } {
   const raw = storage.getItem(SAVE_KEY);

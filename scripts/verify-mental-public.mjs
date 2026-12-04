@@ -52,6 +52,9 @@ try {
   assert.equal(mentalAttributeSnapshot(attributes, 'ATA', sad, '2026-01-01', { psychologist: true }).finalizacao, 79);
   assert.equal(visibleMood(sad, '2026-01-15', { psychologist: true }).id, 'sad');
   assert.equal(visibleMood(sad, '2026-02-01', { psychologist: true }).id, 'neutral');
+  const neutralHWithSadMood = { ...sad, happiness: 65 };
+  assert.equal(mentalAttributeSnapshot(attributes, 'ATA', neutralHWithSadMood, '2026-01-01', { psychologist: true }).finalizacao,
+    mentalAttributeSnapshot(attributes, 'ATA', createMentalPublicState({ happiness: 65 }), '2026-01-01').finalizacao);
   assert.equal(sad.happiness, 35.3);
   const lateInjury = applyMentalPublicEvent(createMentalPublicState(), event('late-injury', '2026-12-31', { kind: 'injury' }));
   assert.equal(visibleMood(lateInjury, '2026-12-31', { psychologist: true }).effect.effectiveEndsAt, '2027-01-01');

@@ -6,6 +6,8 @@ import {
   openPublicIncident, registerPublicObligation, type PublicIncident, type MentalPublicState, type MentalPublicEvent,
 } from './mental-public';
 import type { CareerState, CareerEvent } from './types';
+import { activeSubscription, bootBonus } from './shop-rules';
+import { postWallet } from './wallet';
 
 export function careerMentalDate(career: CareerState): string {
   return career.datedSeason?.calendar.currentDate ?? career.lastCalendarDate ?? `${career.season}-01-01`;
@@ -31,8 +33,9 @@ export function withCareerMental(career: CareerState, mentalPublic: MentalPublic
     ...(dated && { datedSeason: { ...dated, monthly: { ...dated.monthly, ...metrics } } }) };
 }
 
-export function hasCareerPsychologist(career: CareerState): boolean {
-  return career.shop.ownedPermanent.includes('psicologo') || career.shop.activeSeasonal.includes('psicologo');
+export function hasCareerPsychologist(career: CareerState, date = careerMentalDate(career)): boolean {
+  return career.shop.ownedPermanent.includes('psicologo') || career.shop.activeSeasonal.includes('psicologo')
+    || activeSubscription(career, 'psicologo', date);
 }
 
 export function openCareerMentalMonth(career: CareerState, date: string): CareerState {
@@ -54,11 +57,13 @@ export function recordCareerMentalEvent(career: CareerState, event: MentalPublic
 export function technicalMomentAttributes(career: CareerState, date: string) {
   const seasonal = career.shop.activeSeasonal;
   const bonus = seasonal.includes('suplementacao') || career.shop.ownedPermanent.includes('preparador') ? 2 : 0;
-  return mentalAttributeSnapshot(career.player.attributes, career.player.position, careerMentalState(career), date, {
-    psychologist: hasCareerPsychologist(career),
-    technicalItems: bonus ? (career.player.position === 'GOL' ? { reflexo: bonus }
-      : career.player.position === 'MEI' ? { passe: bonus } : { finalizacao: bonus }) : {},
+  const snapshot = mentalAttributeSnapshot(career.player.attributes, career.player.position, careerMentalState(career), date, {
+    psychologist: hasCareerPsychologist(career, date),
+    technicalItems: career.player.position === 'GOL' ? { reflexo: bonus }
+      : career.player.position === 'MEI' ? { passe: bonus } : { finalizacao: bonus },
   });
+  const boots = bootBonus(career, date);
+  return boots ? { ...snapshot, finalizacao: Math.min(100, snapshot.finalizacao + boots) } : snapshot;
 }
 
 export function recordMentalCareerChoice(career: CareerState, event: CareerEvent, choiceIndex: number, date: string,
@@ -115,18 +120,14 @@ export function advanceCareerMedia(career: CareerState, date: string): CareerSta
     const cost = action === 'apply_consequence' && incident.evidence === 'recorded' && obligation
       && state.balance >= obligation.maxCost ? obligation.maxCost : 0;
     const command = { id: `media:${action}:${incident.id}`, date };
-    const result = advancePublicIncident(mental, incident.id, action === 'apply_consequence'
+    let result = advancePublicIncident(mental, incident.id, action === 'apply_consequence'
       ? { ...command, type: action, outcome: incident.evidence === 'recorded' ? 'confirmed' : 'contested', cost }
       : { ...command, type: action });
+    if (action === 'apply_consequence' && result.publicTrust < mental.publicTrust && activeSubscription(state, 'publicista', date))
+      result = { ...result, publicTrust: mental.publicTrust - (mental.publicTrust - result.publicTrust) * .8 };
     state = withCareerMental(state, result);
     if (!cost || result === mental) continue;
-    const balance = state.balance - cost;
-    const dated = state.datedSeason;
-    state = { ...state, balance,
-      financialLedger: [...(state.financialLedger ?? []), { season: state.season, label: 'Compromisso publicitário ficcional', amount: -cost }],
-      ...(dated && { datedSeason: { ...dated, monthly: { ...dated.monthly, wallet: balance,
-        ledger: [...dated.monthly.ledger, { id: `media-cost:${incident.id}`, monthId: date.slice(0, 7),
-          kind: 'media', amount: -cost, balanceAfter: balance }] } } }) };
+    state = postWallet(state, { id: `media-cost:${incident.id}`, date, kind: 'media', sourceId: incident.id, amount: -cost });
   }
   return state;
 }
@@ -158,9 +159,11 @@ const byDate = (a: MentalPublicEvent, b: MentalPublicEvent) => a.date.localeComp
 export function recordMentalCalendarChanges(career: CareerState, previous: CalendarState,
   next: CalendarState): CareerState {
   const moments: MentalPublicEvent[] = [];
-  const nationalId = `national-${countries.find((country) => country.name === career.player.nationality)?.code ?? 'PLAYER'}`;
+  const nationalId = career.datedSeason?.worldCupSelection?.status === 'not-called' ? undefined
+    : `national-${countries.find((country) => country.name === career.player.nationality)?.code ?? 'PLAYER'}`;
   const clubAt = (date: string) => career.datedSeason?.clubStints.find((stint) => date >= stint.start && (!stint.end || date < stint.end))?.clubId;
   for (const edition of next.editions) {
+    if (edition.competitionId === 'wc' && career.datedSeason?.worldCupSelection?.status === 'not-called') continue;
     const old = previous.editions.find((item) => item.id === edition.id);
     if (!old || old === edition) continue;
     const done = new Set(old.fixtures.filter((fixture) => fixture.status === 'complete').map((fixture) => fixture.id));
@@ -168,6 +171,7 @@ export function recordMentalCalendarChanges(career: CareerState, previous: Calen
     const label = competition?.name ?? edition.competitionId;
     for (const fixture of edition.fixtures) {
       if (!fixture.score || done.has(fixture.id)) continue;
+      if (career.datedSeason?.fixtureAppearances?.[fixture.id]?.played === false) continue;
       const team = edition.competitionId === 'wc' ? nationalId : clubAt(fixture.date);
       if (!team || ![fixture.homeId, fixture.awayId].includes(team)) continue;
       const lost = edition.eliminated[team]?.fixtureId === fixture.id;

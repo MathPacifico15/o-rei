@@ -1,0 +1,28 @@
+html:root body .wallet-shop .shop-item {
+  grid-template-columns: minmax(80px, .65fr) minmax(0, 1fr);
+  align-items: start;
+}
+.wallet-shop .shop-item img { width: 100%; height: auto; border-radius: 6px; background: #19241d; }
+html:root body .wallet-shop .shop-item p,
+html:root body .wallet-shop .shop-item strong { font-size: .78rem; line-height: 1.4; }
+.wallet-shop > details, .wallet-property, .wallet-leisure { padding-block: .8rem; border-top: 1px solid #516251; }
+.wallet-table { overflow-x: auto; }
+.wallet-table table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+.wallet-table th, .wallet-table td { padding: .5rem; border-bottom: 1px solid #394b40; text-align: left; }
+.wallet-leisure fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-block: .6rem; }
+.wallet-leisure label { display: inline-flex; align-items: center; gap: .35rem; }
+.wallet-leisure select, .wallet-leisure input[type=number] { background: #14251c; color: #fff; padding: .35rem; border: 1px solid #748778; }
+.wallet-leisure input[type=number] { width: 7rem; }
+.roulette-pending { display: flex; align-items: center; gap: .55rem; }
+.roulette-pending span { width: 1rem; aspect-ratio: 1; border: 2px solid #d9b65c; border-right-color: transparent; border-radius: 50%; animation: roulette-reveal .7s linear infinite; }
+@keyframes roulette-reveal { to { transform: rotate(360deg); } }
+.outing-rhythm { text-align: center; width: min(100%, 32rem); }
+.rhythm-board, .rhythm-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin-block: .6rem; }
+.rhythm-lane { position: relative; height: 11rem; overflow: hidden; background: #1d2821; border: 1px solid #809487; border-radius: .4rem; }
+.rhythm-target, .rhythm-note { position: absolute; inset-inline: 8%; height: .42rem; border-radius: 1rem; }
+.rhythm-target { top: 75%; outline: 2px solid #fff; }
+.rhythm-note { background: #c0ff84; }
+.rhythm-lane + .rhythm-lane .rhythm-note { background: #ffe28a; }
+@media (prefers-reduced-motion: reduce) {
+  .roulette-pending span { animation: none; }
+}

@@ -1,0 +1,172 @@
+html:root body {
+  background: var(--ore-bg);
+  color: var(--ore-text);
+  font: 400 15px/1.55 var(--ore-body);
+  font-variant-numeric: tabular-nums;
+}
+
+html:root body :is(.app-shell, .career-overlay, .ore-hub) { font-family: var(--ore-body); }
+html:root body .app-shell { background: var(--ore-bg); }
+html:root body :is(button, a[href], input, select, textarea, summary):focus-visible {
+  outline: var(--ore-focus);
+  outline-offset: 3px;
+}
+html:root body :is(.app-shell, .career-overlay, .ore-hub) :is(button, summary, input:not([type=checkbox]), select) {
+  min-block-size: 44px;
+}
+html:root body :is(.app-shell, .ore-hub) :is(input:not([type=checkbox]), select) {
+  max-inline-size: 100%;
+}
+html:root body :is(.button-primary, .play-button) { clip-path: none; border-radius: var(--ore-radius); color: #071a23; }
+
+.ore-hub { min-block-size: 100svh; }
+.ore-header { border-bottom: 1px solid var(--ore-line); background: var(--ore-surface); }
+.ore-header-inner {
+  width: min(1264px, 100%); margin-inline: auto; min-block-size: 68px; padding: 8px 24px;
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 24px;
+}
+.ore-wordmark {
+  white-space: nowrap; color: var(--ore-text); background: transparent; border: 0;
+  font: 400 1.66rem/1 var(--ore-heading); letter-spacing: .075em;
+}
+.ore-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); justify-self: center; gap: 5px; }
+.ore-nav button, .ore-aux button, .ore-tools > summary, .ore-tools label {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 8px 13px;
+  border: 1px solid transparent; border-radius: var(--ore-radius); background: transparent; color: var(--ore-muted);
+  font: 650 .9rem/1.2 var(--ore-body);
+}
+.ore-nav button[aria-current="page"] { background: var(--ore-panel); color: var(--ore-cyan); border-color: var(--ore-line); }
+.ore-nav button:not(:disabled):hover, .ore-aux button:not(:disabled):hover, .ore-tools > summary:hover { color: var(--ore-text); background: var(--ore-panel); }
+.ore-aux { display: flex; gap: 4px; align-items: center; }
+.ore-tools { position: relative; }
+.ore-tools > summary { list-style: none; cursor: pointer; }
+.ore-tools > summary::-webkit-details-marker { display: none; }
+.ore-tools-panel {
+  position: absolute; z-index: 25; inset-inline-end: 0; inset-block-start: calc(100% + 6px);
+  display: grid; min-width: min(248px, 88vw); padding: 8px; border: 1px solid var(--ore-line);
+  background: var(--ore-panel); border-radius: var(--ore-radius); box-shadow: var(--rei-shadow-mid);
+}
+.ore-tools-panel :is(button, label) { justify-content: flex-start; text-align: left; color: var(--ore-text); }
+.ore-tools-panel label { cursor: pointer; }
+.ore-tools-panel .ore-content-preference { display: grid; align-items: start; gap: 6px; }
+.ore-content-preference select { width: 100%; min-height: 44px; }
+.ore-tools-panel label:focus-within { outline: var(--ore-focus); }
+.ore-tools-panel input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.ore-tab-page { width: min(1264px, 100%); margin-inline: auto; padding: 24px; }
+.ore-tab-page > h1, .ore-profile h2 { font: 400 clamp(1.65rem, 4vw, 2.45rem)/1.1 var(--ore-heading); margin: 0 0 18px; color: var(--ore-text); }
+.ore-dashboard-tools, .ore-calendar-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ore-dashboard-status { border: 1px solid var(--ore-line); background: var(--ore-surface); border-radius: var(--ore-radius); padding: 12px 16px; margin: 12px 0; }
+.ore-dashboard-status h3 { margin: 0; font-size: 1.1rem; }
+.ore-dashboard-status p { margin: 6px 0 0; }
+.ore-dashboard-status .ore-achievement { color: var(--ore-gold); }
+.ore-ranking { padding-inline-start: 24px; margin: 10px 0; }
+.ore-ranking li { border-top: 1px solid var(--ore-line); padding: 8px 0; overflow-wrap: anywhere; }
+.ore-ranking li > :is(b, span) { margin-inline-end: 10px; }
+.ore-ranking li > strong { color: var(--ore-gold); }
+.ore-profile-header { display: flex; justify-content: space-between; align-items: start; gap: 12px; margin-bottom: 16px; }
+.ore-profile-header h2 { margin: 0; }
+.ore-profile-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0; list-style: none; }
+.ore-profile-grid li { padding: 8px; border: 1px solid var(--ore-line); border-radius: var(--ore-radius); overflow-wrap: anywhere; }
+.ore-profile-grid b { display: block; color: var(--ore-cyan); }
+.ore-profile .career-avatar-editor { margin-block: 16px; }
+.ore-notice {
+  position: fixed; z-index: 230; inset-inline: 12px; inset-block-end: 18px; margin-inline: auto;
+  width: max-content; max-width: min(590px, calc(100% - 24px)); display: flex; gap: 14px; align-items: center;
+  border: 1px solid var(--ore-line); background: var(--ore-panel); color: var(--ore-text);
+  border-radius: var(--ore-radius); padding: 8px 10px 8px 16px; box-shadow: var(--rei-shadow-mid);
+}
+.ore-notice button { flex: none; min-width: 44px; border-radius: var(--ore-radius); border: 1px solid var(--ore-line); }
+
+html:root body .ore-hub .dashboard-shell { background: transparent; padding: 24px; }
+html:root body .ore-hub .dashboard-grid {
+  width: min(1216px, 100%); margin: auto; display: grid;
+  grid-template-columns: minmax(0, 1fr); gap: 20px;
+}
+.ore-career-aside { min-width: 0; display: grid; gap: 14px; align-content: start; }
+.ore-profile-dialog { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; color: var(--ore-text); }
+.ore-profile-dialog::backdrop { background: var(--rei-overlay); }
+.ore-career-aside .ore-dashboard-tools > button { flex: 1 1 auto; }
+html:root body .ore-hub .season-panel {
+  margin: 0; min-width: 0; padding: 0; border: 0; background: none; box-shadow: none;
+}
+html:root body .ore-hub .season-panel > :is(.inline-event, .world-decision, .season-summary) { margin-top: 14px; }
+html:root body .ore-hub .season-panel p { font-size: .9rem; }
+html:root body .ore-hub :is(.season-stats, .card-grid) { margin-block: 14px; }
+html:root body :is(.inline-event, .world-decision, .training-card, .decision-card, .celebration-card, .evolution-wrap, .ore-dashboard-status) {
+  border-radius: var(--ore-radius);
+  border: 1px solid var(--ore-line);
+  background: var(--ore-surface);
+  box-shadow: none;
+  color: var(--ore-text);
+}
+html:root body :is(.market-action, .card-redraw-tools button, .inline-event button, .ore-profile button, .text-action, .training-close) {
+  border: 1px solid var(--ore-line); border-radius: var(--ore-radius);
+  background: var(--ore-panel); color: var(--ore-text); padding: 8px 12px;
+  font: 650 .8rem/1.3 var(--ore-body); white-space: normal;
+}
+html:root body :is(.inline-event button, .market-action, .training-close):not(:disabled):hover { border-color: var(--ore-cyan); color: var(--ore-cyan); }
+html:root body .inline-event :is(small, p, span), html:root body .world-decision p { color: var(--ore-muted); }
+html:root body .inline-event h3 { color: var(--ore-text); }
+html:root body .market-negotiations { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 8px; }
+html:root body .inline-offers article { min-width: 0; background: var(--ore-panel); border-color: var(--ore-line); border-radius: var(--ore-radius); }
+html:root body .inline-offers article > div { min-width: 0; }
+html:root body .inline-offers article strong { color: var(--ore-cyan); }
+html:root body .season-stats .stat-tile { background: var(--ore-panel); border-color: var(--ore-line); min-height: 58px; border-radius: var(--ore-radius); }
+html:root body .season-stats .stat-tile span { font: 650 .68rem/1.3 var(--ore-body); }
+html:root body .season-stats .stat-tile.gold b, html:root body .celebration-card h1 { color: var(--ore-gold); }
+html:root body :is(.celebration-frame, .celebration-rays) { display: none; }
+html:root body .celebration-card .generic-trophy { color: var(--ore-gold); background: none; filter: none; text-shadow: none; }
+html:root body .celebration-card :is(p, small) { color: var(--ore-muted); }
+html:root body .career-overlay { background: var(--ore-overlay); }
+html:root body .career-overlay .shop-wrap { background: var(--ore-surface); border-color: var(--ore-line); border-radius: var(--ore-radius); }
+html:root body .career-overlay .training-game { border: 1px solid var(--ore-line); min-height: 108px; background: var(--ore-panel); border-radius: var(--ore-radius); grid-template-columns: minmax(0, 1fr) 20px; }
+html:root body .training-game b { font-size: 1.12rem; }
+html:root body .career-overlay .training-game > span:first-child { min-width: 0; }
+html:root body .training-game p, html:root body .training-heading p { color: var(--ore-muted); font-size: .85rem; }
+html:root body .training-heading { border-bottom: 1px solid var(--ore-line); }
+
+html:root body .ore-home .start-content { width: min(1110px, 100%); }
+.ore-home-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(210px, .73fr); align-items: center; gap: clamp(18px, 6vw, 80px); padding-block: clamp(26px, 8vw, 95px); }
+.ore-home-grid .start-heading { margin: 0; }
+.ore-home .start-heading h1 { color: var(--ore-text); }
+.ore-home .start-heading h1 > span { color: var(--ore-muted); }
+.ore-home-emblem { margin: 0; padding: clamp(15px, 4vw, 45px); border: 1px solid var(--ore-line); border-radius: var(--ore-radius); background: linear-gradient(145deg, var(--ore-panel), var(--ore-bg)); }
+.ore-home-emblem img { display: block; width: 100%; height: auto; max-height: 285px; object-fit: contain; }
+.ore-home .feature-row { margin-top: 18px; }
+.ore-home .feature-row > span { font-size: .82rem; }
+
+html:root body .form-shell .form-wrap { color: var(--ore-text); }
+html:root body .form-shell .form-wrap h1 { text-transform: none; font-size: clamp(2rem, 6vw, 3rem); }
+html:root body .form-shell :is(.field, .field > span) { font-size: .82rem; font-weight: 650; color: var(--ore-muted); text-transform: none; letter-spacing: 0; }
+html:root body .form-shell :is(input:not([type=checkbox]), select, .country-trigger, .country-menu, .position-choice, .club-choice, .play-style-choice button, .generational-option, .sync-card) {
+  background: var(--ore-surface); color: var(--ore-text); border: 1px solid var(--ore-line); border-radius: var(--ore-radius);
+}
+html:root body .form-shell :is(.selected, [aria-pressed="true"]) { background: var(--ore-panel); border-color: var(--ore-cyan); }
+html:root body .form-shell :is(.field-note, .form-wrap > div > p, .form-wrap > p) { color: var(--ore-muted); font-size: .95rem; }
+html:root body .form-shell .field-note[role="alert"] { color: var(--ore-danger); }
+html:root body .form-shell .topbar { border-color: var(--ore-line); }
+
+@media (min-width: 970px) {
+  html:root body .ore-hub .dashboard-grid { grid-template-columns: minmax(0, 1fr) minmax(270px, 320px); }
+  .ore-career-aside { grid-column: 2; grid-row: 1; }
+  .ore-hub .dashboard-main { grid-column: 1; grid-row: 1; }
+}
+@media (max-width: 969px) {
+  .ore-hub .dashboard-grid > * { min-width: 0; }
+  .ore-career-aside { grid-row: 1; }
+}
+@media (max-width: 690px) {
+  .ore-header-inner { grid-template-columns: 1fr auto; min-height: 58px; gap: 8px; padding-inline: 12px; }
+  .ore-hub { padding-bottom: calc(70px + env(safe-area-inset-bottom)); }
+  .ore-nav { position: fixed; z-index: 100; inset: auto 0 0; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; width: 100%; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid var(--ore-line); background: var(--ore-bg); }
+  .ore-nav button { flex-direction: column; gap: 4px; padding: 4px 2px; min-height: 48px; font-size: .72rem; }
+  .ore-aux button, .ore-tools > summary { font-size: .76rem; padding: 7px 8px; }
+  .ore-tab-page, html:root body .ore-hub .dashboard-shell { padding: 12px; }
+  .ore-notice { inset-block-end: calc(68px + env(safe-area-inset-bottom)); }
+  .ore-home-grid { grid-template-columns: 1fr; padding-block: 20px; }
+  .ore-home-emblem { display: none; }
+  .ore-profile-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  html:root body .ore-hub .season-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  html:root body .ore-hub .inline-offers article { grid-template-columns: minmax(36px, auto) minmax(0, 1fr); }
+  html:root body .ore-hub .inline-offers article > button { grid-column: 2; justify-self: start; }
+}

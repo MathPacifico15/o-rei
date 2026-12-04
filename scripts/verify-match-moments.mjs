@@ -18,6 +18,16 @@ try {
   assert.equal(goal.playerStats.goals, 1);
   assert.equal(goal.playerStats.assists, 0);
   assert.equal(goal.result.scorerId, 'player:1');
+  const equalizer = createMatchMoment({ ...input, minute: 85, score: { home: 0, away: 1 } });
+  assert.equal(equalizer.objective, 'scoreToEqualize');
+  const extraTime = Array.from({ length: 32 }, (_, index) => resolveMatchMoment(
+    createMatchMoment({ ...input, careerSeed: index, minute: 85, score: equalizer.score }),
+    { won: true, gameId: 'zone' }, { fixture, edition, strengths: input.strengths },
+  )).find(({ result }) => result.finalScore.extraTime);
+  assert.ok(extraTime, 'a late equalizer can require extra time');
+  assert.deepEqual(extraTime.result.scoreDelta, { home: 1, away: 0 });
+  assert.equal(extraTime.playerStats.goals, 1);
+  assert.equal(extraTime.result.finalScore.home, extraTime.result.finalScore.away);
   assert.deepEqual(resolveMatchMoment(goal.moment, { won: true, gameId: 'zone' }, { fixture, edition, strengths: input.strengths }), goal);
   assert.throws(() => resolveMatchMoment(goal.moment, { won: false, gameId: 'zone' }, { fixture, edition, strengths: input.strengths }), /já concluído/);
   const miss = resolveMatchMoment(moment, { won: false, gameId: 'zone' }, { fixture, edition, strengths: input.strengths });

@@ -136,6 +136,8 @@ try {
   assert.throws(() => scene.parseCheckpoint(JSON.stringify({ ...miss, ball: { x: Number.NaN, y: 0, z: 0 } }), context), /incompatível/);
   const secondMiss = tick(scene.beginGesture(miss, { x: 5, force: .2, curve: 0 }));
   assert.equal(secondMiss.phase, 'result'); assert.equal(secondMiss.attemptsUsed, 2);
+  assert.deepEqual(secondMiss.result.scoreDelta, { home: 0, away: 0 });
+  assert.equal(secondMiss.result.scorerId, undefined);
   assert.deepEqual(tick(scene.beginGesture(start, { x: 0, force: .8, curve: 0 })), passed);
   const slow = { ...context, speed: 20 };
   const fast = { ...context, speed: 95 };

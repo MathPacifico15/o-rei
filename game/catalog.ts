@@ -211,6 +211,13 @@ function slug(value: string) {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 }
 
+export function clubIsRival(source: Club, target: Club) {
+  if (source.rivals.includes(target.id)) return true;
+  if (source.country !== target.country) return false;
+  const name = slug(target.name);
+  return source.rivals.some((rival) => name === rival || (rival === 'vasco' && name === 'vasco-da-gama'));
+}
+
 /**
  * Minimal club metadata for the catalogue. This deliberately contains no player roster.
  * Exact strength, rivalries and licensed crest assets can be overlaid by an import pack.

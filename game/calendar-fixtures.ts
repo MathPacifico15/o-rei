@@ -1,5 +1,5 @@
 import { competitions } from "./catalog";
-import { competitionRuleFor } from "./competition-rules";
+import { competitionRuleFor, worldTournamentFormat } from "./competition-rules";
 import { domainSeed } from "./vnext";
 import type { ContractRole, LeagueTable, LeagueTableEntry } from "./types";
 
@@ -104,8 +104,9 @@ export function createCompetitionEdition(input: EditionInput): CompetitionEditio
   if (competition.kind === "league" && input.format !== "league") throw new Error("Formato de liga incompatível");
   if (competition.kind !== "league" && input.format === "league") throw new Error("Formato de liga incompatível");
   if (input.format === "knockout" && !input.tiePolicy) throw new Error("Regulamento de empate ausente");
-  if ((input.competitionId === "wc" && input.participants.length !== 48) || (input.competitionId === "cwc" && input.participants.length !== 32)) throw new Error("Número de participantes do Mundial inválido");
-  if ((input.competitionId === "wc" || input.competitionId === "cwc") && input.format !== "external") throw new Error("Mundiais exigem agenda do regulamento existente");
+  const world = worldTournamentFormat(input.competitionId);
+  if (world && input.participants.length !== world.teams) throw new Error("Número de participantes do Mundial inválido");
+  if (world && input.format !== "external") throw new Error("Mundiais exigem agenda do regulamento existente");
   const editionYear = Number(input.start.slice(0, 4));
   if (input.competitionId === "wc" && editionYear % 4 !== 2) throw new Error("Copa do Mundo fora do ciclo de quatro anos");
   if (input.competitionId === "cwc" && (editionYear - 2025) % 4 !== 0) throw new Error("Super Mundial fora do ciclo de quatro anos");
@@ -144,8 +145,22 @@ export function scheduleExternalFixtures(edition: CompetitionEdition, entries: E
 }
 
 function worldGroups(edition: CompetitionEdition): string[][] {
-  const count = edition.competitionId === 'wc' ? 12 : 8;
+  const count = worldTournamentFormat(edition.competitionId)?.groups ?? 0;
   return Array.from({ length: count }, (_, group) => Array.from({ length: 4 }, (_, pot) => edition.participants[group + pot * count]));
+}
+
+/** A full path is the edition's scheduled group matchdays and its configured knockout stages. */
+export function worldFixtureOpportunityCount(edition: CompetitionEdition) {
+  const format = worldTournamentFormat(edition.competitionId);
+  const groupDays = new Set(edition.fixtures.filter((fixture) => !fixture.decisive).map((fixture) => fixture.date));
+  return format && edition.format === 'external' ? groupDays.size + format.knockout.length : 0;
+}
+
+export function worldFixtureMatchIndex(fixture: Fixture, edition: CompetitionEdition) {
+  const groupDays = [...new Set(edition.fixtures.filter((item) => !item.decisive).map((item) => item.date))].sort();
+  if (!fixture.decisive) return Math.max(0, groupDays.indexOf(fixture.date));
+  const knockout = worldTournamentFormat(edition.competitionId)?.knockout as readonly string[] | undefined;
+  return groupDays.length + Math.max(0, knockout?.indexOf(fixture.phase) ?? 0);
 }
 
 /** The first three matchdays are known when the qualified field is frozen. Knockout entrants are not. */
@@ -166,7 +181,7 @@ function worldGroupRanking(edition: CompetitionEdition, group: string[]) {
   const rows = group.map((id) => ({ id, points: 0, difference: 0, goals: 0, wins: 0,
     tie: domainSeed(edition.seed, edition.seasonId, 'world-group-tie', `${edition.id}:${id}`, 0) }));
   for (const fixture of edition.fixtures.filter((item) => item.id.includes(':group:') && group.includes(item.homeId))) {
-    if (!fixture.score) throw new Error('Grupo ainda não concluído');
+    if (!fixture.score) continue;
     const home = rows.find((row) => row.id === fixture.homeId)!;
     const away = rows.find((row) => row.id === fixture.awayId)!;
     home.goals += fixture.score.home; away.goals += fixture.score.away;
@@ -180,12 +195,20 @@ function worldGroupRanking(edition: CompetitionEdition, group: string[]) {
     || b.wins - a.wins || b.tie - a.tie || a.id.localeCompare(b.id));
 }
 
+export function worldGroupStandings(edition: CompetitionEdition, teamId: string) {
+  const groups = worldGroups(edition);
+  const index = groups.findIndex((group) => group.includes(teamId));
+  if (index < 0) return;
+  return { groupName: `Grupo ${String.fromCharCode(65 + index)}`, ranking: worldGroupRanking(edition, groups[index]) };
+}
+
 function scheduleWorldRound(edition: CompetitionEdition, entrants: string[], round: number): CompetitionEdition {
   if (entrants.length === 1) return { ...edition, winnerId: entrants[0], status: 'complete', currentRound: round };
   if (entrants.length < 2 || entrants.length % 2) throw new Error('Chave mundial inválida');
   const date = addDays(edition.start, 12 + round * 4);
   if (date > edition.end) throw new Error('Final fora da edição mundial');
-  const phase = entrants.length === 2 ? 'final' : entrants.length === 4 ? 'semifinal' : `round-of-${entrants.length}`;
+  const phase = worldTournamentFormat(edition.competitionId)?.knockout[round - 1];
+  if (!phase) throw new Error('Fase fora do formato mundial');
   const fixtures: Fixture[] = Array.from({ length: entrants.length / 2 }, (_, index) => ({
     id: `${edition.id}:round:${round}:match:${index}`, editionId: edition.id, date,
     homeId: entrants[index], awayId: entrants[entrants.length - index - 1],

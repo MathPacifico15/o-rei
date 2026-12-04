@@ -1,4 +1,5 @@
 import { countries, type CountryOption } from "./countries";
+import type { Position } from "./types";
 
 /** Regulamento explícito de cada país presente no catálogo. */
 export interface CountryCompetitionRule {
@@ -61,6 +62,21 @@ export function competitionRuleFor(country: string) { return COUNTRY_COMPETITION
 export type WorldCupEligibility = "group1" | "group2" | "group3" | "group4";
 export type WorldCupMiniGameDifficulty = "easy" | "standard" | "hard" | "veryHard";
 
+export interface TournamentFormat {
+  teams: number;
+  groups: number;
+  knockout: readonly ("round-of-32" | "round-of-16" | "round-of-8" | "semifinal" | "final")[];
+}
+
+export const WORLD_TOURNAMENT_FORMATS = {
+  wc: { teams: 48, groups: 12, knockout: ["round-of-32", "round-of-16", "round-of-8", "semifinal", "final"] },
+  cwc: { teams: 32, groups: 8, knockout: ["round-of-16", "round-of-8", "semifinal", "final"] },
+} as const satisfies Record<string, TournamentFormat>;
+
+export function worldTournamentFormat(competitionId: string): TournamentFormat | undefined {
+  return competitionId === "wc" || competitionId === "cwc" ? WORLD_TOURNAMENT_FORMATS[competitionId] : undefined;
+}
+
 /** 100%: tradicionais em toda edição. */
 export const WORLD_CUP_GROUP_1_CODES = new Set([
   "BR", "AR", "UY", "CO", "EC", // América do Sul
@@ -97,6 +113,18 @@ export function worldCupMiniGameDifficulty(nationality: string): WorldCupMiniGam
   return ({ group1: "easy", group2: "standard", group3: "hard", group4: "veryHard" } as const)[worldCupEligibilityFor(nationality)];
 }
 
+/** OVR 82 is the existing senior eligibility floor. Neither fame nor followers enter selection. */
+export const WORLD_CUP_OVR_FLOOR = 82;
+export function worldCupSelectionScore(effectiveOvr: number, rating: number, minutes: number) {
+  const bound = (value: number) => Math.max(0, Math.min(100, value));
+  return Math.round((.7 * bound(effectiveOvr) + .2 * bound(rating) + .1 * bound(minutes)) * 100) / 100;
+}
+
+export function worldCupSelectionThreshold(nationality: string, position: Position) {
+  const base = { group1: 78, group2: 76, group3: 74, group4: 72 }[worldCupEligibilityFor(nationality)];
+  return base + (position === "GOL" ? 1 : 0);
+}
+
 function countryCycleSeed(country: CountryOption, season: number) {
   return [...country.code].reduce((seed, letter) => seed * 31 + letter.charCodeAt(0), season * 101);
 }
@@ -111,7 +139,7 @@ export function worldCupParticipants(season: number) {
     .sort((a, b) => (a.roll / a.chance) - (b.roll / b.chance));
   // A edição tem 48 vagas. O sorteio ponderado mantém 100/65/25/2 como força
   // de classificação, mas nunca estoura o formato da Copa.
-  return [...guaranteed, ...drawn.map((entry) => entry.country)].slice(0, 48);
+  return [...guaranteed, ...drawn.map((entry) => entry.country)].slice(0, WORLD_TOURNAMENT_FORMATS.wc.teams);
 }
 
 /** Resultado determinístico das eliminatórias para toda a edição. */

@@ -131,25 +131,26 @@ try {
   await page.getByRole('button', { name: /CONTINUAR CARREIRA/ }).click();
   await page.getByRole('button', { name: 'JOGAR LANCE 3D' }).click();
   await page.locator('.special3d-stage canvas').waitFor({ timeout: 20000 });
-  await page.getByRole('button', { name: 'ENTRAR EM CAMPO' }).click();
+  await page.getByRole('button', { name: 'Entrar em campo' }).click();
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Sair e manter checkpoint' }).click();
   await page.reload();
   await page.getByRole('button', { name: /CONTINUAR CARREIRA/ }).click();
   await page.getByRole('button', { name: 'JOGAR LANCE 3D' }).click();
   await page.locator('.special3d-stage canvas').waitFor();
-  assert.equal(await page.getByRole('button', { name: 'ENTRAR EM CAMPO' }).count(), 0, 'checkpoint resumes');
-  await page.getByRole('button', { name: 'RETOMAR', exact: true }).click();
+  assert.equal(await page.getByRole('button', { name: 'Entrar em campo' }).count(), 0, 'checkpoint resumes');
+  await page.getByRole('button', { name: 'Retomar', exact: true }).click();
   for (let attempt = 0; attempt < 2; attempt++) {
-    if (await page.getByRole('button', { name: 'PASSAR', exact: true }).count()) {
-      await page.getByRole('button', { name: 'PASSAR', exact: true }).click();
-      await page.getByText('CHUTE', { exact: true }).waitFor({ timeout: 7000 });
+    if (await page.getByRole('button', { name: 'Passar', exact: true }).count()) {
+      await page.getByRole('button', { name: 'Passar', exact: true }).click();
+      await page.getByRole('button', { name: 'Chutar', exact: true }).waitFor({ timeout: 7000 });
     }
-    await page.getByRole('button', { name: 'CHUTAR', exact: true }).click();
+    await page.getByRole('button', { name: 'Chutar', exact: true }).click();
     await page.waitForTimeout(3100);
     if (await page.locator('.special3d-result').count()) break;
   }
   await page.locator('.special3d-result').waitFor({ timeout: 9000 });
-  await page.getByRole('button', { name: 'VOLTAR À CARREIRA' }).click();
+  await page.getByRole('button', { name: 'Voltar à carreira' }).click();
   await page.waitForTimeout(400);
   const settled = await page.evaluate((fixtureId) => {
     const state = JSON.parse(localStorage.getItem('o-rei-career')).career;
@@ -174,17 +175,17 @@ try {
     await variantPage.goto('http://127.0.0.1:4195/');
     await variantPage.getByRole('button', { name: /CONTINUAR CARREIRA/ }).click();
     await variantPage.getByRole('button', { name: 'JOGAR LANCE 3D' }).click();
-    await variantPage.getByRole('button', { name: 'ENTRAR EM CAMPO' }).click();
+    await variantPage.getByRole('button', { name: 'Entrar em campo' }).click();
     for (let attempt = 0; attempt < 2; attempt++) {
       if (template === 'pass-shot' || template === 'triangulation') {
-        await variantPage.getByRole('button', { name: 'PASSAR', exact: true }).click();
-        await variantPage.getByRole('button', { name: 'CHUTAR', exact: true }).waitFor({ timeout: 8000 });
+        await variantPage.getByRole('button', { name: 'Passar', exact: true }).click();
+        await variantPage.getByRole('button', { name: 'Chutar', exact: true }).waitFor({ timeout: 8000 });
       }
-      const action = template === 'cross-header' ? 'CABECEAR' : 'CHUTAR';
+      const action = template === 'cross-header' ? 'Cabecear' : 'Chutar';
       await variantPage.getByRole('button', { name: action, exact: true }).click({ timeout: 8000 });
       try { await variantPage.locator('.special3d-result').waitFor({ timeout: 5000 }); break; } catch { /* A missed first attempt resumes the same fixture. */ }
     }
-    await variantPage.getByRole('button', { name: 'VOLTAR À CARREIRA' }).click({ timeout: 10000 });
+    await variantPage.getByRole('button', { name: 'Voltar à carreira' }).click({ timeout: 10000 });
     await variantPage.waitForTimeout(300);
     const result = await variantPage.evaluate((fixtureId) => {
       const state = JSON.parse(localStorage.getItem('o-rei-career')).career.datedSeason;

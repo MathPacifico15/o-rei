@@ -1,242 +1,225 @@
 .season-calendar {
-  --calendar-ink: #f1f0e8;
-  --calendar-muted: #b7c4b8;
-  --calendar-line: #35483a;
-  color: var(--calendar-ink);
-  background: #0e1711;
-  border: 1px solid var(--calendar-line);
-  border-radius: 8px;
-  overflow: hidden;
+  min-width: 0;
+  color: var(--ore-text, #f0f5fd);
+  background: var(--ore-surface, #121e2d);
+  border: 1px solid var(--ore-line, #334155);
+  border-radius: var(--ore-radius, .65rem);
+  font-variant-numeric: tabular-nums;
 }
 
+.season-calendar :is(h2, h3, p, dl, ul, ol) { margin: 0; }
+.season-calendar :is(ul, ol) { padding: 0; list-style: none; }
+.season-calendar :is(time, strong, b, h2, h3) { color: var(--ore-text, #f0f5fd); }
+.season-calendar :is(p, small, dt) { color: var(--ore-muted, #acbacd); }
+
 .season-calendar__header,
-.season-calendar__footer {
+.season-calendar__next,
+.season-calendar__queue,
+.season-calendar__edition,
+.season-calendar__footer,
+.season-calendar__empty { padding: .9rem clamp(.75rem, 2.6vw, 1.25rem); }
+
+.season-calendar__header,
+.season-calendar__next,
+.season-calendar__status-line {
   display: flex;
-  align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 18px 20px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .55rem 1.1rem;
 }
 
 .season-calendar__header {
-  background: #142419;
-  border-bottom: 1px solid var(--calendar-line);
+  background: var(--ore-panel, #172537);
+  border-radius: inherit;
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
 }
-
+.season-calendar__header h2 {
+  font: 700 clamp(1.55rem, 4.2vw, 2.25rem)/1.05 var(--ore-heading, "Arial Narrow", Arial, sans-serif);
+  margin-block: .2rem .35rem;
+  letter-spacing: -.015em;
+}
+.season-calendar__header h2::first-letter { text-transform: uppercase; }
+.season-calendar__header p { font-size: .8rem; }
 .season-calendar__eyebrow,
 .season-calendar__category,
-.season-calendar__date span {
-  color: #d9bd70;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: .09em;
-  text-transform: uppercase;
-}
-
-.season-calendar h2 {
-  margin: 5px 0 4px;
-  color: var(--calendar-ink);
-  font-size: clamp(20px, 3vw, 28px);
-  line-height: 1.12;
-}
-
-.season-calendar__header p,
-.season-calendar__footer p {
-  margin: 0;
-  color: var(--calendar-muted);
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-.season-calendar__date {
-  display: grid;
-  gap: 4px;
-  min-width: 120px;
-  padding: 9px 12px;
-  border: 1px solid #7b6835;
-  border-radius: 4px;
-  background: #241f13;
-}
-
-.season-calendar__date strong {
-  font-size: 14px;
-  text-transform: capitalize;
-}
-
-.season-calendar__axis,
-.season-calendar__edition {
-  display: grid;
-  grid-template-columns: minmax(195px, 31%) minmax(0, 1fr);
-}
-
-.season-calendar__axis {
-  align-items: end;
-  padding: 12px 20px 7px;
-  color: #99ad9d;
-  border-bottom: 1px solid var(--calendar-line);
-  font-size: 10px;
-  font-weight: 800;
+.season-calendar__date > span {
+  color: var(--ore-cyan, #76dce8);
+  font-size: .72rem;
+  font-weight: 700;
   letter-spacing: .07em;
-}
-
-.season-calendar__months {
-  display: grid;
-  grid-auto-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
-  gap: 0;
-  text-align: center;
-}
-
-.season-calendar__months span {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-  border-left: 1px solid #2a3d30;
   text-transform: uppercase;
 }
+.season-calendar__date { display: grid; gap: .15rem; }
+.season-calendar__date time { font-size: .9rem; font-weight: 650; }
+.season-calendar__next,
+.season-calendar__queue,
+.season-calendar__edition,
+.season-calendar__footer,
+.season-calendar__empty { border-top: 1px solid var(--ore-line, #334155); }
+.season-calendar__next > div { flex: 1 1 10rem; }
+.season-calendar__next p { margin-top: .2rem; font-size: .82rem; }
+.season-calendar button {
+  min-height: 44px;
+  min-width: 44px;
+  padding-inline: .85rem;
+  border: 1px solid var(--ore-line, #334155);
+  border-radius: var(--ore-radius, .65rem);
+  color: var(--ore-text, #f0f5fd);
+  background: var(--ore-panel, #172537);
+  font: inherit;
+  font-size: .84rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.season-calendar button:disabled { opacity: .55; cursor: default; }
+.season-calendar button:hover:not(:disabled) { border-color: var(--ore-cyan, #76dce8); }
+.season-calendar button.season-calendar__advance {
+  border-color: var(--ore-cyan, #76dce8);
+  color: var(--ore-bg, #0b1320);
+  background: var(--ore-cyan, #76dce8);
+}
+.season-calendar :is(button, summary):focus-visible {
+  outline: 2px solid var(--ore-cyan, #76dce8);
+  outline-offset: 3px;
+}
 
-.season-calendar__months b { font-size: 10px; }
-.season-calendar__months small { color: #7e9983; font-size: 9px; }
+.season-calendar__queue h3 { font-size: .93rem; margin-bottom: .45rem; }
+.season-calendar__queue li {
+  display: grid;
+  grid-template-columns: minmax(3.5rem, .23fr) minmax(0, 1fr);
+  gap: .55rem;
+  align-items: baseline;
+  padding-block: .48rem;
+  font-size: .8rem;
+}
+.season-calendar__queue li + li { border-top: 1px solid var(--ore-line, #334155); }
+.season-calendar__queue b,
+.season-calendar__queue li small { display: block; overflow-wrap: anywhere; }
+.season-calendar__queue li time { color: var(--ore-muted, #acbacd); }
 
 .season-calendar__edition {
-  position: relative;
-  column-gap: 0;
-  padding: 13px 20px;
-  border-bottom: 1px solid #273a2c;
+  display: grid;
+  grid-template-columns: minmax(0, .78fr) minmax(0, 1.22fr);
+  gap: .7rem clamp(.65rem, 2vw, 1.1rem);
+  align-items: start;
 }
-
-.season-calendar__edition:last-child { border-bottom: 0; }
-.season-calendar__identity { min-width: 0; padding-right: 14px; }
-.season-calendar__category { color: #82b28d; font-size: 9px; }
-.season-calendar__identity h3 { margin: 3px 0; font-size: 15px; line-height: 1.2; }
-.season-calendar__identity p,
-.season-calendar__identity small { display: block; margin: 0; color: var(--calendar-muted); font-size: 11px; line-height: 1.45; }
-.season-calendar__identity small { color: #d3c181; }
-
-.season-calendar__timeline {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.season-calendar__track {
-  position: relative;
-  flex: 1;
-  height: 16px;
-  min-width: 0;
-  background: repeating-linear-gradient(to right, #1d2a20 0, #1d2a20 calc(8.333% - 1px), #314637 calc(8.333% - 1px), #314637 8.333%);
-  border: 1px solid #3b5340;
-  border-radius: 2px;
-}
-
-.season-calendar__span {
-  position: absolute;
-  top: 3px;
-  bottom: 3px;
-  background: #4a5f4e;
-  border-radius: 1px;
+.season-calendar__identity { min-width: 0; }
+.season-calendar__identity h3 {
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--ore-heading, "Arial Narrow", Arial, sans-serif);
+  font-size: 1.08rem;
+  line-height: 1.2;
+  margin-block: .2rem;
 }
-
-.season-calendar__fill {
-  display: block;
-  height: 100%;
-  background: #58c579;
+.season-calendar__identity p { font-size: .78rem; overflow-wrap: anywhere; }
+.season-calendar__timeline { min-width: 0; }
+.season-calendar__status-line { gap: .2rem .5rem; }
+.season-calendar__status { font-size: .8rem; font-weight: 750; }
+.season-calendar__edition--champion .season-calendar__status { color: var(--ore-gold, #f2ce76); }
+.season-calendar__edition--eliminated .season-calendar__status { color: var(--ore-danger, #ffaaa9); }
+.season-calendar__status-line small,
+.season-calendar__elimination { font-size: .75rem; }
+.season-calendar .season-calendar__elimination { line-height: 1.4; margin-top: .4rem; }
+.season-calendar__progress {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .5rem;
+  margin-top: .45rem;
+  color: var(--ore-muted, #acbacd);
+  font-size: .7rem;
 }
-
-.season-calendar__today {
-  position: absolute;
-  z-index: 1;
-  top: -4px;
-  bottom: -4px;
-  width: 2px;
-  background: #e9c66d;
-  box-shadow: 0 0 0 1px #18231b;
+.season-calendar__progress progress {
+  width: 100%;
+  height: .4rem;
+  appearance: none;
+  border: 0;
+  border-radius: 100px;
+  background: var(--ore-line, #334155);
+  color: var(--ore-cyan, #76dce8);
 }
-
-.season-calendar__status {
-  min-width: 90px;
-  color: #bcd5bf;
-  font-size: 11px;
-  font-weight: 800;
-  text-align: right;
+.season-calendar__progress progress::-webkit-progress-bar {
+  border-radius: 100px;
+  background: var(--ore-line, #334155);
 }
-
-.season-calendar__edition--champion .season-calendar__status { color: #f3d47e; }
-.season-calendar__edition--champion .season-calendar__fill { background: #d5af50; }
-.season-calendar__edition--eliminated .season-calendar__status { color: #eb9b9e; }
-.season-calendar__edition--eliminated .season-calendar__fill { background: #ac6266; }
-
-.season-calendar__fixtures {
-  grid-column: 1 / -1;
-  margin-top: 12px;
-  border-top: 1px solid #2e4232;
+.season-calendar__progress progress::-webkit-progress-value {
+  border-radius: 100px;
+  background: currentColor;
 }
+.season-calendar__progress progress::-moz-progress-bar {
+  border-radius: 100px;
+  background: currentColor;
+}
+.season-calendar__edition--champion progress { color: var(--ore-gold, #f2ce76); }
 
+.season-calendar__fixtures { margin-top: .15rem; }
 .season-calendar__fixtures summary {
+  display: flex;
   width: fit-content;
   min-height: 44px;
-  display: flex;
+  min-width: 44px;
   align-items: center;
-  color: #dfc67f;
+  gap: .4rem;
+  padding-inline: .25rem;
+  color: var(--ore-cyan, #76dce8);
   cursor: pointer;
-  font-size: 12px;
+  font-size: .84rem;
   font-weight: 700;
 }
-
-.season-calendar__fixtures ol { list-style: none; margin: 0; padding: 0; }
+.season-calendar__fixtures summary::before {
+  content: "";
+  width: .42rem;
+  height: .42rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+  margin-right: .15rem;
+}
+.season-calendar__fixtures[open] summary::before { transform: rotate(45deg); }
+.season-calendar__fixtures summary span { color: var(--ore-muted, #acbacd); }
 .season-calendar__fixtures li {
   display: grid;
-  grid-template-columns: 95px minmax(0, 1fr) auto;
-  gap: 10px;
-  padding: 8px 0;
-  border-top: 1px solid #223227;
-  color: #dce6dc;
-  font-size: 11px;
+  grid-template-columns: minmax(3.5rem, .28fr) minmax(0, 1fr) minmax(0, auto);
+  gap: .3rem .65rem;
+  padding-block: .55rem;
+  border-top: 1px solid var(--ore-line, #334155);
+  font-size: .78rem;
+  overflow-wrap: anywhere;
 }
-.season-calendar__fixtures time { color: #a9b9aa; }
-.season-calendar__fixtures strong { text-align: right; }
-.season-calendar__empty { margin: 0; padding: 18px 20px; color: var(--calendar-muted); font-size: 13px; }
+.season-calendar__fixtures li :is(b, small) { display: block; }
+.season-calendar__fixtures li strong { text-align: right; }
+.season-calendar__fixtures li time { color: var(--ore-muted, #acbacd); }
+.season-calendar__pages {
+  display: flex;
+  align-items: center;
+  gap: .35rem .55rem;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-top: .3rem;
+  color: var(--ore-muted, #acbacd);
+  font-size: .77rem;
+}
+.season-calendar__pages button { padding-inline: .5rem; }
 
-.season-calendar__footer { border-top: 1px solid var(--calendar-line); }
-.season-calendar__footer strong { color: #f0d17d; }
-.season-calendar__footer button {
-  flex: none;
-  min-height: 44px;
-  padding: 9px 14px;
-  border: 1px solid #70d58a;
-  border-radius: 4px;
-  background: #1cc54c;
-  color: #07160b;
-  cursor: pointer;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 900;
+.season-calendar__empty { font-size: .91rem; }
+.season-calendar__budget {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.75rem), 1fr));
+  gap: .75rem .55rem;
 }
-.season-calendar__footer button:hover { background: #55e17a; }
-.season-calendar__footer button:disabled { opacity: .65; cursor: wait; }
-.season-calendar :is(summary, button):focus-visible { outline: 3px solid #f6d779; outline-offset: 3px; }
+.season-calendar__budget div { min-width: 0; }
+.season-calendar__budget dt { font-size: .73rem; }
+.season-calendar__budget dd { margin: .14rem 0 0; font-size: .94rem; font-weight: 750; }
+.season-calendar__budget + p { margin-top: .65rem; }
+.season-calendar__footer p { font-size: .8rem; }
 
-@media (max-width: 700px) {
-  .season-calendar__header,
-  .season-calendar__footer { align-items: flex-start; flex-direction: column; }
-  .season-calendar__axis { display: none; }
-  .season-calendar__edition { grid-template-columns: minmax(0, 1fr); gap: 9px; }
-  .season-calendar__identity { padding-right: 0; }
-  .season-calendar__status { min-width: 80px; }
-  .season-calendar__footer button { width: 100%; }
-}
-
-@media (max-width: 430px) {
-  .season-calendar__header,
-  .season-calendar__edition,
-  .season-calendar__footer { padding-right: 12px; padding-left: 12px; }
-  .season-calendar__fixtures li { grid-template-columns: 72px minmax(0, 1fr); }
-  .season-calendar__fixtures strong { grid-column: 2; text-align: left; }
-}
-.season-calendar__fixtures li > span > small {
-  display: block;
-  margin-top: 4px;
-  color: #aebfb7;
+@media (max-width: 600px) {
+  .season-calendar__edition { grid-template-columns: minmax(0, 1fr); gap: .4rem; }
+  .season-calendar__next .season-calendar__advance { min-width: min(100%, 10rem); }
+  .season-calendar__fixtures li { grid-template-columns: 3.55rem minmax(0, 1fr); }
+  .season-calendar__fixtures li strong { grid-column: 2; text-align: left; }
 }

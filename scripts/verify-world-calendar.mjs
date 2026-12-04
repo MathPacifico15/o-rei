@@ -5,11 +5,14 @@ const vite = await createServer({ root: process.cwd(), configFile: false, server
 try {
   const { clubs, competitions } = await vite.ssrLoadModule('/game/catalog.ts');
   const { baseAttributes, computeOvr, simulateSeason } = await vite.ssrLoadModule('/game/engine.ts');
-  const { enterDatedSeason, advanceCareerCalendar, worldCupMomentAvailable, resolveCalendarCareerEvent, resolveCareerCalendarFinal, resolveCareerCalendarSpecialFinal,
+  const { enterDatedSeason, advanceCareerCalendar, worldCupMomentAvailable, worldCupSelectionAt, resolveCalendarCareerEvent, resolveCareerCalendarFinal, resolveCareerCalendarSpecialFinal,
     calendarCampaigns, calendarLeagueTables, calendarPlayerPerformance, calendarNationalCampaign,
     calendarNationalPerformance } = await vite.ssrLoadModule('/game/calendar-career.ts');
   const { ensureSocialLife } = await vite.ssrLoadModule('/game/social-life.ts');
   const { decodeSave } = await vite.ssrLoadModule('/game/persistence.ts');
+  const { resolveFixture, worldFixtureOpportunityCount, worldFixtureMatchIndex } = await vite.ssrLoadModule('/game/calendar-fixtures.ts');
+  const { resolveWorldMatch } = await vite.ssrLoadModule('/game/world-tournaments.ts');
+  const { attentionLimit } = await vite.ssrLoadModule('/game/calendar-budget.ts');
 
   const flamengo = clubs.find((club) => club.name === 'Flamengo');
   assert.ok(flamengo);
@@ -32,6 +35,37 @@ try {
       campaignMiniGames: {}, recentEventIds: [], recentCardIds: [], recentMiniGameIds: [] };
   }
 
+  function completeWorldEdition(open, lossPhase) {
+    const team = 'national-BR';
+    let edition = structuredClone(open);
+    while (edition.status !== 'complete') {
+      const fixture = edition.fixtures.find((item) => item.status === 'scheduled');
+      assert.ok(fixture);
+      const hasPlayer = [fixture.homeId, fixture.awayId].includes(team);
+      const loss = hasPlayer && (fixture.phase === lossPhase || (lossPhase === 'groups' && !fixture.decisive));
+      const playerHome = fixture.homeId === team;
+      const homeWins = !hasPlayer || (playerHome === !loss);
+      const score = lossPhase === 'title' && hasPlayer && fixture.phase === 'final'
+        ? { home: 1, away: 1, extraTime: { home: 0, away: 0 }, penalties: playerHome ? { home: 5, away: 4 } : { home: 4, away: 5 } }
+        : { home: homeWins ? 3 : 0, away: homeWins ? 0 : 3 };
+      edition = resolveFixture(edition, fixture.id, score, fixture.date);
+      assert.equal(resolveFixture(edition, fixture.id, score, fixture.date), edition, 'replaying a frozen score is idempotent');
+    }
+    return edition;
+  }
+
+  const legacyCampaign = { id: 'legacy-wc', competitionId: 'wc', competitionName: 'Copa do Mundo', status: 'active', phase: 'Final',
+    matches: Array.from({ length: 8 }, (_, index) => ({ phase: index === 7 ? 'Final' : 'Jogo', opponentName: 'Rival', result: 'pending' })) };
+  const regulation = { campaignId: legacyCampaign.id, campaignMatchIndex: 7, rescueAvailable: true };
+  const rescued = resolveWorldMatch(legacyCampaign, regulation, false);
+  assert.equal(rescued.outcome, 'penalties');
+  assert.deepEqual(resolveWorldMatch(rescued.campaign, regulation, false), rescued);
+  const penalties = { ...regulation, attempt: 'penalties', rescueAvailable: false };
+  const won = resolveWorldMatch(rescued.campaign, penalties, true);
+  assert.ok(won.champion);
+  assert.deepEqual(resolveWorldMatch(won.campaign, penalties, true), won);
+  assert.throws(() => resolveWorldMatch(won.campaign, penalties, false), /já concluída/);
+
   for (const [year, competitionId, participants] of [[2026, 'wc', 48], [2029, 'cwc', 32]]) {
     let state = enterDatedSeason(career(year, 402));
     const initial = state.datedSeason.calendar.editions.find((edition) => edition.competitionId === competitionId);
@@ -40,15 +74,39 @@ try {
     assert.equal(initial.fixtures.some((fixture) => fixture.phase === 'final'), false,
       `${competitionId}: future finalist is not determined at season start`);
     assert.equal(initial.winnerId, undefined);
+    assert.equal(worldFixtureOpportunityCount(initial), competitionId === 'wc' ? 8 : 7);
     if (competitionId === 'wc') {
-      const sampleResults = initial.fixtures.slice(0, 7).map((fixture) => ({ fixtureId: fixture.id }));
+      const sampleResults = initial.fixtures.slice(0, 8).map((fixture) => ({ fixtureId: fixture.id }));
       const withUsed = (count) => ({ ...state.datedSeason, momentResults: sampleResults.slice(0, count) });
       assert.equal(worldCupMomentAvailable(withUsed(5), initial, 'semifinal'), true, 'sixth opportunity can be played before the final');
-      assert.equal(worldCupMomentAvailable(withUsed(6), initial, 'semifinal'), false, 'seventh slot is reserved for a possible final');
-      assert.equal(worldCupMomentAvailable(withUsed(6), initial, 'final'), true, 'the final can use the seventh slot');
-      assert.equal(worldCupMomentAvailable(withUsed(7), initial, 'final'), false, 'legacy seven-moment save cannot create an eighth');
+      assert.equal(worldCupMomentAvailable(withUsed(6), initial, 'semifinal'), true, 'the semifinal can use the seventh slot');
+      assert.equal(worldCupMomentAvailable(withUsed(7), initial, 'final'), true, 'the final can use the eighth slot');
+      assert.equal(worldCupMomentAvailable(withUsed(8), initial, 'final'), false, 'the edition ceiling cannot be exceeded');
       assert.equal(worldCupMomentAvailable({ ...withUsed(6), momentResults: [...sampleResults.slice(0, 6), sampleResults[0], { fixtureId: 'another-edition' }] }, initial, 'final'), true, 'duplicates and another edition cannot consume a slot');
       assert.equal(worldCupMomentAvailable(withUsed(7), { ...initial, competitionId: 'cwc' }, 'semifinal'), true, 'existing Super Mundial behavior remains unchanged');
+      assert.equal(attentionLimit(state.datedSeason.attention, 'sport'), 1, 'club slot reserved before selection');
+      const selected = worldCupSelectionAt(state, state.datedSeason, initial, '2026-05-17', false);
+      assert.equal(selected.status, 'called');
+      assert.equal(worldCupSelectionAt(state, state.datedSeason, initial, '2026-05-17', true).reason, 'injury');
+      const offForm = { ...state, player: { ...state.player, fame: 100 }, history: [{ rating: 4 }] };
+      const noMinutes = { ...state.datedSeason, calendar: { ...state.datedSeason.calendar, editions: state.datedSeason.calendar.editions.map((edition) =>
+        edition.competitionId === 'wc' ? edition : { ...edition, fixtures: edition.fixtures.map((fixture) => ({ ...fixture, status: 'complete' })) }) },
+        fixtureAppearances: Object.fromEntries(state.datedSeason.calendar.editions.filter((edition) => edition.competitionId !== 'wc')
+          .flatMap((edition) => edition.fixtures.map((fixture) => [fixture.id, { played: false, expectedMinutes: 95 }]))) };
+      assert.equal(worldCupSelectionAt(offForm, noMinutes, initial, '2026-05-17', false).reason, 'score');
+      for (const [elimination, games] of [['groups', 3], ['round-of-16', 5], ['round-of-8', 6], ['title', 8]]) {
+        const outcome = completeWorldEdition(initial, elimination);
+        const path = outcome.fixtures.filter((fixture) => [fixture.homeId, fixture.awayId].includes('national-BR'));
+        assert.equal(path.length, games);
+        assert.equal(worldFixtureMatchIndex(path.at(-1), outcome), games - 1);
+        if (elimination === 'title') {
+          assert.equal(outcome.winnerId, 'national-BR');
+          assert.ok(path.at(-1).score.penalties);
+          assert.ok(!outcome.eliminated['national-BR']);
+        } else {
+          assert.equal(outcome.eliminated['national-BR'].fixtureId, path.at(-1).id);
+        }
+      }
     }
     let finished = false, decisions = 0;
     for (let step = 0; step < 60 && !finished; step++) {
@@ -57,6 +115,12 @@ try {
       if (next.pendingFixture) {
         if (next.pendingFixture.editionId === initial.id) decisions++;
         const moment = state.datedSeason.pendingMoment;
+        if (next.pendingFixture.editionId === initial.id) {
+          assert.ok(['mapa-pressao', 'zona-ouro', 'rastrear-bola'].includes(state.campaignMiniGames[initial.id]));
+          const reloaded = decodeSave(JSON.stringify({ version: 8, career: state })).career;
+          assert.equal(reloaded.datedSeason.pendingMoment.fixtureId, next.pendingFixture.id);
+          assert.equal(reloaded.campaignMiniGames[initial.id], state.campaignMiniGames[initial.id]);
+        }
         if (moment?.mode === 'special3d') {
           const outcome = state.player.position === 'GOL' ? 'keeperCatch' : 'goal';
           state = resolveCareerCalendarSpecialFinal(state, { version: 1, momentId: moment.id,
@@ -87,7 +151,11 @@ try {
       competitionId === 'wc' ? 103 : 63);
     assert.ok(decisions >= 1, `${competitionId}: at least one playable player match`);
     if (competitionId === 'wc') {
-      assert.ok(decisions <= 7, 'World Cup has at most seven playable moments');
+      assert.equal(dated.worldCupSelection.status, 'called');
+      assert.equal(dated.worldCupSelection.date, '2026-05-17');
+      assert.equal(dated.attention.used.social.length, 1, 'one social scene in a called-up year');
+      assert.ok(dated.attention.used.sport.length <= 1 && dated.attention.used.dilemma.length <= 1);
+      assert.ok(decisions <= 8, 'World Cup has at most eight playable moments');
       const elimination = edition.eliminated['national-BR'];
       assert.ok(elimination, 'the seeded World Cup includes an eliminated Brazilian team');
       assert.equal(edition.fixtures.filter((fixture) => (fixture.homeId === 'national-BR' || fixture.awayId === 'national-BR') && fixture.date > elimination.date).length, 0, 'eliminated team receives no future fixture');
@@ -98,6 +166,7 @@ try {
     assert.equal(clubCampaigns.filter((campaign) => campaign.competitionId === 'cwc').length,
       competitionId === 'cwc' ? 1 : 0);
     assert.equal(Boolean(nationalCampaign), competitionId === 'wc');
+    assert.ok(!clubCampaigns.some((campaign) => campaign.competitionId === 'wc'));
     const snapshot = { tables: calendarLeagueTables(dated), campaigns: clubCampaigns,
       nationalCampaign, nationalTeamCampaign, balance: dated.monthly.wallet,
       salaryPaid: dated.monthly.ledger.filter((entry) => entry.kind === 'salary').reduce((sum, entry) => sum + entry.amount, 0),
@@ -110,6 +179,26 @@ try {
     if (competitionId === 'wc') {
       assert.equal(settled.result.nationalTeamCampaign.games, nationalTeamCampaign.games);
       assert.equal(settled.result.nationalTeamTitle, edition.winnerId === 'national-BR' ? 'Copa do Mundo' : undefined);
+      const winningEdition = completeWorldEdition(initial, 'title');
+      const championDates = { ...dated, calendar: { ...dated.calendar, editions: dated.calendar.editions.map((item) => item.id === edition.id ? winningEdition : item) },
+        momentResults: dated.momentResults.filter((item) => !edition.fixtures.some((fixture) => fixture.id === item.fixtureId)),
+        fixtureAppearances: Object.fromEntries(winningEdition.fixtures.filter((fixture) => [fixture.homeId, fixture.awayId].includes('national-BR'))
+          .map((fixture) => [fixture.id, { clubId: 'national-BR', played: true, role: 'estrela', expectedMinutes: 95, injured: false }])) };
+      const winningState = { ...state, datedSeason: championDates };
+      const nationalChampion = calendarNationalCampaign(championDates, winningState);
+      const nationalStats = calendarNationalPerformance(championDates, winningState);
+      assert.equal(nationalChampion.status, 'champion');
+      assert.equal(nationalStats.games, 8);
+      const champion = simulateSeason(winningState, { ...snapshot, nationalCampaign: nationalChampion, nationalTeamCampaign: nationalStats });
+      assert.ok(champion.state.nationalTeam.titles.includes('Copa do Mundo'));
+      assert.ok(!champion.state.clubHistory.some((record) => record.titles.includes('Copa do Mundo')));
+      assert.ok(!champion.result.titles.includes('Copa do Mundo'));
+      assert.equal(champion.state.walletEntries.filter((entry) => entry.sourceId === `trophy:${nationalChampion.id}`).length, 1);
+      const cup = champion.result.trophies.find((item) => item.scope === 'national');
+      assert.equal(cup.winnerId, 'national-BR');
+      assert.equal(cup.editionId, winningEdition.id);
+      assert.equal(cup.date, champion.state.walletEntries.find((entry) => entry.sourceId === cup.id).date);
+      assert.ok(!champion.result.trophies.some((item) => item.scope === 'club' && item.competitionId === 'wc'));
     }
     console.log(`${competitionId}: ${participants} teams, ${edition.fixtures.length} fixtures, ${decisions} playable, winner ${edition.winnerId}`);
   }

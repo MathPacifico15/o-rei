@@ -1,0 +1,77 @@
+@font-face {
+  font-family: "Rei Anton";
+  src: url("/fonts/Anton-Regular.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+html:root {
+  color-scheme: dark;
+  --ore-bg: #0b111b;
+  --ore-surface: #111a28;
+  --ore-panel: #182435;
+  --ore-line: #354459;
+  --ore-text: #f0f5fc;
+  --ore-muted: #adbbce;
+  --ore-cyan: #83d4ea;
+  --ore-gold: #e6be72;
+  --ore-danger: #ff9b9d;
+  --ore-radius: 8px;
+  --ore-heading: "Rei Anton", "Arial Narrow", sans-serif;
+  --ore-body: system-ui, "Segoe UI", sans-serif;
+  --ore-focus: 3px solid #a6e6fc;
+  --ore-overlay: #090f18f5;
+
+  /* Compatibility names used by the existing games and screens. */
+  --rei-bg: var(--ore-bg);
+  --rei-ink: var(--ore-bg);
+  --rei-surface: var(--ore-surface);
+  --rei-surface-secondary: var(--ore-panel);
+  --rei-surface-elevated: #202f42;
+  --rei-text-primary: var(--ore-text);
+  --rei-text-secondary: var(--ore-muted);
+  --rei-text-subtle: #9daec2;
+  --rei-accent: var(--ore-cyan);
+  --rei-accent-hover: #a5e6f5;
+  --rei-prestige: var(--ore-gold);
+  --rei-border-soft: var(--ore-line);
+  --rei-border-strong: #597087;
+  --rei-highlight: #ffffff08;
+  --rei-shadow-low: 0 2px 8px #0002;
+  --rei-shadow-mid: 0 8px 24px #0003;
+  --rei-shadow-high: 0 18px 42px #0005;
+  --rei-layer-menu: 10;
+  --rei-layer-modal: 200;
+  --rei-layer-game: 250;
+  --rei-radius-control: var(--ore-radius);
+  --rei-radius-surface: var(--ore-radius);
+  --rei-space-1: 4px;
+  --rei-space-2: 8px;
+  --rei-space-3: 12px;
+  --rei-space-4: 16px;
+  --rei-space-5: 24px;
+  --rei-space-6: 32px;
+  --rei-motion-instant: 100ms;
+  --rei-motion-fast: 150ms;
+  --rei-motion-standard: 200ms;
+  --rei-motion-card: 260ms;
+  --rei-motion-screen: 320ms;
+  --rei-motion-modal: 280ms;
+  --rei-motion-reveal: 500ms;
+  --rei-ease-out: cubic-bezier(.22, 1, .36, 1);
+  --rei-ease-exit: cubic-bezier(.4, 0, 1, 1);
+  --rei-focus-ring: var(--ore-focus);
+  --rei-panel: var(--ore-surface);
+  --rei-panel-raised: var(--ore-panel);
+  --rei-stroke: var(--ore-line);
+  --rei-text: var(--ore-text);
+  --rei-muted: var(--ore-muted);
+  --rei-green: var(--ore-cyan);
+  --rei-yellow: var(--ore-gold);
+  --rei-cyan: var(--ore-cyan);
+  --rei-heading: var(--ore-heading);
+  --rei-radius: var(--ore-radius);
+  --rei-focus: #a6e6fc;
+  --rei-overlay: var(--ore-overlay);
+}

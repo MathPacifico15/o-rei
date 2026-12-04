@@ -1,24 +1,33 @@
 import { clubDivisionFor, clubIsRegistered, clubs, competitions } from './catalog';
 import { countries } from './countries';
-import { competitionRuleFor, qualifiesForWorldCup, worldCupEligibilityFor, worldCupParticipants } from './competition-rules';
-import { campaignEntries, computeOvr, cupEligible, superMundialEligibleClubs } from './engine';
+import { competitionRuleFor, qualifiesForWorldCup, WORLD_CUP_OVR_FLOOR, worldCupEligibilityFor, worldCupParticipants,
+  worldCupSelectionScore, worldCupSelectionThreshold } from './competition-rules';
+import { campaignEntries, chooseUpgradeCards, computeOvr, cupEligible, superMundialEligibleClubs } from './engine';
 import {
   advanceCalendarToDate, createCalendar, createClubStint, createCompetitionEdition,
   createSeason, effectiveMatchStrength, leagueTableFromEdition, participationForRole, resolveCalendarFixture, scheduleWorldGroupStage, totalMatchGoals,
+  worldFixtureOpportunityCount, worldGroupStandings,
   type CalendarState, type ClubStint, type CompetitionEdition, type Fixture,
 } from './calendar-fixtures';
 import {
   attentionLimit, calendarSeed, closeCalendarMonth, consumeAttention, createAttentionBudget, scheduleUrgentContinuation, setWorldCupCall, type AttentionBudget,
   type MonthlyAction, type MonthlyState,
 } from './calendar-budget';
-import type { CareerState, CampaignResult, CareerEvent, ContractRole, LeagueTable } from './types';
+import type { CareerState, CampaignResult, CareerEvent, ClubSeasonPerformance, ContractRole, LeagueTable } from './types';
 import { domainSeed } from './vnext';
 import { createMatchMoment, resolveMatchMoment, type MatchMoment, type MatchMomentResult } from './match-moments';
 import { CAREER_SCENE_TEMPLATES, type MatchMomentResult as Special3DResult } from './special3d';
 import { ensureSocialLife, resolveSocialScene, type SocialPerson } from './social-life';
-import { everydayEvents } from './career-events';
+import { eventFromTemplate, eventTemplatePredecessor, selectEventTemplate } from './event-templates';
+import { postCalendarWallet, postWallet } from './wallet';
+import { renewShopSubscriptions, recoverShopFatigue, usePressService } from './shop-rules';
+import { advanceEligibility, evaluateFixtureEligibility, injuryUnavailableUntil, recordPlayedFixtureHealth, registerEventInjury, type IneligibilityReason } from './eligibility';
+import { applyClubMove, assuredClubAppearance, contractDay, contractSalarySegment, contractSeasonStart, datedContract, nextContractStart, resumeLoanParent } from './contracts';
+import { activateDatedTransfer, pendingInSeasonTransfer } from './calendar-transfer';
 import { ageOnDate, applySocialRelationshipAction, createRelationshipState, recordSocialExchange, resolveScheduledDiscovery, type RelationshipAction } from './relationships';
 import { dueFamilyPlans, emptyFamilyLife, familyRecurringCosts, planChild, type FamilyPlan } from './family-life';
+import { selectDecisionGame } from './decision-selection';
+import { minigames } from './minigames';
 import { advanceCareerMedia, openCareerMentalMonth, recordCareerMentalEvent, recordMentalCalendarChanges, recordMentalCareerChoice, recordMentalSocialChanges,
   technicalMomentAttributes } from './career-mental';
 
@@ -29,10 +38,10 @@ const pressEvents: Record<NonNullable<CareerEvent['mentalTemplate']>, Omit<Caree
     choices: [{ label: 'Preparar um esclarecimento' }, { label: 'Aguardar uma apuração' }] },
   'press-publication': { title: 'Vídeo da zona mista', copy: 'Um vídeo integral confirma que seu atleta interrompeu bruscamente uma coletiva ficcional.',
     choices: [{ label: 'Preparar uma resposta pública' }, { label: 'Reservar tempo para ler a publicação' }] },
-  'press-contract': { title: 'Compromisso de mídia', copy: 'Uma marca ficcional oferece uma participação em outubro. Falta sem reagendamento tem custo máximo de US$ 1.500.',
-    choices: [{ label: 'Aceitar a obrigação e o teto de US$ 1.500' }, { label: 'Recusar a proposta' }] },
-  'press-obligation': { title: 'Dia da campanha', copy: 'A participação em uma campanha ficcional está marcada hoje. Se faltar sem reagendar, o descumprimento pode custar até US$ 1.500.',
-    choices: [{ label: 'Comparecer conforme o combinado' }, { label: 'Faltar sem reagendar · até US$ 1.500' }] },
+  'press-contract': { title: 'Compromisso de mídia', copy: 'Uma marca ficcional oferece uma participação em outubro. Falta sem reagendamento tem custo máximo de 1.500 do saldo virtual.',
+    choices: [{ label: 'Aceitar a obrigação e o teto de 1.500 do saldo virtual' }, { label: 'Recusar a proposta' }] },
+  'press-obligation': { title: 'Dia da campanha', copy: 'A participação em uma campanha ficcional está marcada hoje. Se faltar sem reagendar, o descumprimento pode custar até 1.500 do saldo virtual.',
+    choices: [{ label: 'Comparecer conforme o combinado' }, { label: 'Faltar sem reagendar · até 1.500 do saldo virtual' }] },
 };
 
 /** Une descoberta efetiva à próxima decisão, sem inventar incidentes ou rerrolar datas. */
@@ -46,10 +55,16 @@ function queueRelationshipContinuations(dated: DatedSeasonState, state: CareerSt
     const plannedDate = dated.monthly.processedMonths.includes(date.slice(0, 7)) ? nextDay(monthEnd(date)) : date;
     if (plannedDate > dated.calendar.season.endDate) continue;
     const person = state.socialLife?.people.find((item) => item.id === relationship.npcId);
+    const gentle = state.contentIntensity === 'gentle';
     const urgent: DatedCareerEvent = { id, date: plannedDate, kind: 'dilemma', shown: false,
-      event: { id, context: 'vida social', title: 'Uma conversa necessária',
-        copy: `${person?.givenName ?? 'Uma pessoa próxima'} tomou conhecimento de uma quebra do acordo. Escolha como lidar com a situação.`,
-        choices: [{ label: 'Conversar com sinceridade', form: 0 }, { label: 'Respeitar o espaço da outra pessoa', form: 0 }] } };
+      event: { id, context: 'vida social', title: gentle ? 'Respeitar o espaço' : 'Uma conversa necessária',
+        npcId: relationship.npcId, templateId: gentle ? 'relationship-boundaries' : 'relationship-discovery',
+        templateVersion: 1, contentFlags: gentle ? [] : ['infidelity'],
+        copy: gentle
+          ? `${person?.givenName ?? 'Uma pessoa próxima'} pediu espaço na rotina. Vocês podem combinar quando voltar a conversar.`
+          : `${person?.givenName ?? 'Uma pessoa próxima'} tomou conhecimento de uma quebra do acordo. Escolha como lidar com a situação.`,
+        choices: [{ label: gentle ? 'Combinar um horário para conversar' : 'Conversar com sinceridade', form: 0 },
+          { label: 'Respeitar o espaço da outra pessoa', form: 0 }] } };
     const entries = plan.map((item) => ({ id: item.id, date: item.date, kind: item.kind,
       shown: item.shown, urgent: item.id.startsWith('urgent:relationship:') }));
     try {
@@ -65,6 +80,7 @@ function queueRelationshipContinuations(dated: DatedSeasonState, state: CareerSt
 }
 
 export interface DatedSeasonState {
+  annualCardUnavailable?: boolean;
   version: 1;
   calendar: CalendarState;
   attention: AttentionBudget;
@@ -76,41 +92,52 @@ export interface DatedSeasonState {
   pendingFixtureId?: string;
   pendingMoment?: MatchMoment;
   momentResults?: MatchMomentResult[];
-  fixtureAppearances?: Record<string, { clubId: string; played: boolean; role: ContractRole; expectedMinutes: number; injured: boolean }>;
+  fixtureAppearances?: Record<string, { clubId: string; played: boolean; role: ContractRole; expectedMinutes: number; injured: boolean; contractId?: string; reason?: IneligibilityReason }>;
   simulatedDecisions?: string[];
   pendingEventId?: string;
   eventPlan: DatedCareerEvent[];
+  worldCupSelection?: WorldCupSelection;
   processedCommandIds: string[];
   lastMonthReport?: { month: string; matches: number; salary: number; delayMs: number };
 }
 
-function createEventPlan(seasonId: string, seed: number, startYear: number, european: boolean, worldCupPending: boolean): DatedCareerEvent[] {
+export interface WorldCupSelection {
+  date: string;
+  status: 'called' | 'not-called';
+  score: number;
+  threshold: number;
+  effectiveOvr: number;
+  rating: number;
+  minutes: number;
+  reason: 'selected' | 'ovr' | 'score' | 'injury' | 'legacy';
+}
+
+function createEventPlan(seasonId: string, state: CareerState, startYear: number, european: boolean, worldCupPending: boolean): DatedCareerEvent[] {
+  const seed = state.seed;
   const year = startYear + (european ? 1 : 0);
   const dilemmaYear = startYear;
   const socialId = `social:${seasonId}`;
-  const socialSources = everydayEvents.filter((item) => [
-    'Recado de casa', 'Aniversário no elenco', 'A música do ônibus', 'Jantar de integração',
-    'Pausa para respirar', 'Foto de infância', 'Manhã no bairro', 'Futebol de domingo',
-    'Tempo com a família', 'Um dia sem redes',
-  ].includes(item.title));
-  const socialSource = socialSources[calendarSeed(seed, seasonId, 'social-template', socialId, 0) % socialSources.length];
-  const social: DatedCareerEvent = { id: socialId, date: `${year}-04-30`, kind: 'social', shown: false,
-    event: { id: socialId, context: 'vida social', title: socialSource.title,
-      copy: `${socialSource.copy} Na folga, você pode conversar com alguém próximo ou preservar seu tempo sozinho.`,
-      choices: [
-        { label: 'Encontrar os amigos', form: 2, fame: 1 },
-        { label: 'Conversar com a família', form: 3 },
-        { label: 'Ficar em casa e descansar', form: 4 },
-      ] } };
+  const socialTemplate = selectEventTemplate(state, 'social', seasonId, socialId);
+  const priorFriend = eventTemplatePredecessor(state, socialTemplate.id);
+  const birthdayMonth = seed % 12 + 1;
+  const month = String(birthdayMonth).padStart(2, '0');
+  const birthdayYear = european && birthdayMonth < 7 ? year : startYear;
+  const socialDate = socialTemplate.eligibility === 'birthday'
+    ? `${birthdayYear}-${month}-${String(seed % 28 + 1).padStart(2, '0')}` : `${year}-04-30`;
+  const social: DatedCareerEvent = { id: socialId, date: socialDate, kind: 'social', shown: false,
+    event: { ...eventFromTemplate(socialTemplate, socialId), npcId: priorFriend?.npcId } };
   const count = calendarSeed(seed, seasonId, 'dilemma-count', seasonId, 0) % (worldCupPending ? 2 : 3);
   const press = calendarSeed(seed, seasonId, 'media-template', seasonId, 0) % 4;
+  const used = new Set<string>();
   const dilemmas: DatedCareerEvent[] = Array.from({ length: count }, (_, index) => {
     const id = `dilemma:${seasonId}:${index}`;
-    const source = everydayEvents[calendarSeed(seed, seasonId, 'dilemma-template', id, 0) % everydayEvents.length];
+    const source = selectEventTemplate(state, 'dilemma', seasonId, id, used);
+    used.add(source.id);
     const mentalTemplate = press === 3 && count === 2 ? index === 0 ? 'press-contract' : 'press-obligation'
       : index === 0 ? [undefined, 'press-rumor', 'press-publication'][press] as CareerEvent['mentalTemplate'] : undefined;
     return { id, date: `${dilemmaYear}-${index ? '10' : '08'}-28`, kind: 'dilemma' as const, shown: false,
-      event: mentalTemplate ? { ...pressEvents[mentalTemplate], id, context: 'imprensa', mentalTemplate } : { ...source, id } };
+      event: mentalTemplate ? { ...pressEvents[mentalTemplate], id, context: 'imprensa', mentalTemplate,
+        templateId: mentalTemplate, templateVersion: 1, contentFlags: ['fictional-press'] } : eventFromTemplate(source, id) };
   });
   return [social, ...dilemmas].sort((a,b) => a.date.localeCompare(b.date));
 }
@@ -132,7 +159,7 @@ function bridgeBetweenSeasons(source: CareerState): CareerState {
   let monthly: MonthlyState = { wallet: source.balance, happiness: source.player.happiness ?? 65,
     fatigue: source.player.fatigue ?? 0, fame: source.player.fame,
     followers: source.player.followers ?? 500,
-    monthlySalary: source.contract.monthlySalary, recurringCosts: [], effects: [],
+    monthlySalary: source.contract.monthlySalary, salarySegments: [contractSalarySegment(source.contract, date)], recurringCosts: [], effects: [],
     processedMonths: [], processedActionIds: [], ledger: [] };
   let birthdays = 0;
   while (date < nextSeason.startDate) {
@@ -141,12 +168,15 @@ function bridgeBetweenSeasons(source: CareerState): CareerState {
     const hasBirthday = birthDate >= date && birthDate <= monthEnd(date);
     const actions: MonthlyAction[] = hasBirthday
       ? [{ id: `bridge:birthday:${birthDate}`, date: birthDate, kind: 'birthday', happinessDelta: 1 }] : [];
-    monthly = { ...monthly, recurringCosts: source.socialLife?.family
+    state = renewShopSubscriptions(state, date);
+    monthly = { ...monthly, wallet: state.balance, monthlySalary: source.contract.seasonsRemaining > 0 ? source.contract.monthlySalary : 0, recurringCosts: source.socialLife?.family
       ? familyRecurringCosts(source.socialLife.family, source.contract.monthlySalary, monthEnd(date)) : [] };
     state = openCareerMentalMonth(state, date);
     monthly = { ...monthly, happiness: state.player.happiness!, fame: state.player.fame, followers: state.player.followers! };
     const closed = closeCalendarMonth(monthly, month, actions, true, true);
-    monthly = closed.state;
+    state = postCalendarWallet(state, closed.state.ledger.slice(monthly.ledger.length), closed.state.wallet);
+    state = recoverShopFatigue({ ...state, player: { ...state.player, fatigue: closed.state.fatigue } }, monthEnd(date));
+    monthly = { ...closed.state, fatigue: state.player.fatigue ?? 0 };
     if (hasBirthday) birthdays++;
     date = nextDay(monthEnd(date));
   }
@@ -159,30 +189,19 @@ function bridgeBetweenSeasons(source: CareerState): CareerState {
 }
 
 export function enterDatedSeason(source: CareerState): CareerState {
-  if (source.datedSeason) return source;
+  if (source.retirement || source.datedSeason) return source;
   let state = bridgeBetweenSeasons(source);
-  if (state.loan && state.season >= state.loan.returnSeason) {
-    const contract = state.loan.parentContract ?? state.contract;
-    state = { ...state, player: { ...state.player, clubId: state.loan.parentClubId, salary: contract.monthlySalary },
-      contract, loan: undefined };
-  }
+  state = datedContract(state, state.contract.startsAt ?? contractSeasonStart(state, state.player.clubId));
+  if (state.loan && state.season >= state.loan.returnSeason)
+    state = resumeLoanParent(state, nextContractStart(state, state.loan.parentClubId));
   if (state.pendingTransfer) {
     const offer = state.pendingTransfer;
-    const previous = state.player.clubId;
-    const loan = offer.kind === 'loan'
-      ? { parentClubId: previous, returnSeason: state.season + offer.seasons,
-          parentContract: { ...state.contract, seasonsRemaining: Math.max(0, state.contract.seasonsRemaining - offer.seasons) } }
-      : state.loan;
-    state = { ...state, player: { ...state.player, clubId: offer.clubId, salary: offer.monthlySalary,
-      clubIdolatry: { ...state.player.clubIdolatry, [previous]: Math.max(0, (state.player.clubIdolatry[previous] ?? 0) + offer.idolatryChange),
-        [offer.clubId]: state.player.clubIdolatry[offer.clubId] ?? Math.max(3, 8 + offer.idolatryChange) } },
-      contract: { clubId: offer.clubId, monthlySalary: offer.monthlySalary, seasonsRemaining: offer.seasons,
-        role: offer.role, expectedMinutes: offer.expectedMinutes },
-      loan, pendingTransfer: undefined };
+    state = applyClubMove(state, offer, nextContractStart(state, offer.clubId));
   }
   let dated = startCareerCalendar(state);
   const joinDate = state.lastCalendarDate && state.lastCalendarDate >= dated.calendar.season.startDate
     ? nextDay(state.lastCalendarDate) : dated.calendar.season.startDate;
+  dated = { ...dated, monthly: { ...dated.monthly, salarySegments: [contractSalarySegment(state.contract, joinDate)] } };
   if (joinDate > dated.calendar.season.endDate) throw new Error('Calendário de destino terminou antes da chegada do atleta');
   if (joinDate > dated.calendar.season.startDate) {
     const past = advanceCalendarToDate(dated.calendar, state.lastCalendarDate!, strengthMap(state));
@@ -198,59 +217,12 @@ export function enterDatedSeason(source: CareerState): CareerState {
     ? previousStints
     : [...previousStints.map((stint, index) => index === previousStints.length - 1 && !stint.end
       ? { ...stint, end: joinDate } : stint), ...dated.clubStints];
-  return { ...state, datedSeason: { ...dated, clubStints }, clubStints };
+  return advanceEligibility({ ...state, datedSeason: { ...dated, clubStints }, clubStints }, joinDate);
 }
 
 /** A June/July move between matching season calendars retains the same dates and annual budget. */
 export function transferWithinCalendar(state: CareerState, offer: NonNullable<CareerState['marketWindow']>['offers'][number]): CareerState {
-  const dated = state.datedSeason;
-  if (!dated) throw new Error('Temporada datada não iniciada');
-  if (dated.pendingFixtureId || dated.pendingEventId) throw new Error('Resolva a decisão antes da transferência');
-  if (dated.calendar.currentDate.slice(5, 7) !== '06' && dated.calendar.currentDate.slice(5, 7) !== '07')
-    throw new Error('A janela imediata abre em junho ou julho');
-  if (offer.clubId === state.player.clubId) return state;
-  const targetClub = clubs.find((club) => club.id === offer.clubId);
-  const sourceClub = clubs.find((club) => club.id === state.player.clubId);
-  const targetLeague = targetClub && competitions.find((competition) => competition.id === leagueIdFor(state, targetClub.id));
-  if (!targetClub || !sourceClub || !targetLeague) throw new Error('Clube ou liga fora do catálogo');
-  if (targetLeague.season !== dated.calendar.season.competitionSeason)
-    throw new Error('A mudança entre calendários diferentes começa na próxima temporada');
-  const transferDate = nextDay(dated.calendar.currentDate);
-  if (transferDate > dated.calendar.season.endDate) throw new Error('Temporada encerrada');
-  const previousStints = dated.clubStints.map((stint, index) => index === dated.clubStints.length - 1 && !stint.end
-    ? { ...stint, end: transferDate } : stint);
-  const newStint = createClubStint(`stint:${dated.calendar.season.id}:${targetClub.id}:${transferDate}`,
-    targetClub.id, `contract:${dated.calendar.season.id}:${targetClub.id}:${transferDate}`, transferDate);
-  const clubStints = [...previousStints, newStint];
-  const previousSalarySegments = dated.monthly.salarySegments ?? [{
-    id: `salary:${dated.calendar.season.id}:${sourceClub.id}`,
-    startsAt: dated.calendar.season.startDate, monthlySalary: state.contract.monthlySalary,
-  }];
-  const salarySegments = [...previousSalarySegments.map((segment, index) => index === previousSalarySegments.length - 1 && !segment.endsAt
-    ? { ...segment, endsAt: dated.calendar.currentDate } : segment),
-    { id: `salary:${dated.calendar.season.id}:${targetClub.id}:${transferDate}`,
-      startsAt: transferDate, monthlySalary: offer.monthlySalary }];
-  const newPlayer = { ...state.player, clubId: targetClub.id, salary: offer.monthlySalary,
-    clubIdolatry: { ...state.player.clubIdolatry,
-      [sourceClub.id]: Math.max(0, (state.player.clubIdolatry[sourceClub.id] ?? 0) + offer.idolatryChange),
-      [targetClub.id]: state.player.clubIdolatry[targetClub.id] ?? Math.max(3, 8 + offer.idolatryChange) },
-    judasAt: sourceClub.rivals.includes(targetClub.id) && !state.player.judasAt.includes(sourceClub.id)
-      ? [...state.player.judasAt, sourceClub.id] : [...state.player.judasAt] };
-  const nextState: CareerState = { ...state, player: newPlayer,
-    contract: { clubId: targetClub.id, monthlySalary: offer.monthlySalary, seasonsRemaining: offer.seasons,
-      role: offer.role, expectedMinutes: offer.expectedMinutes },
-    loan: offer.kind === 'loan' ? { parentClubId: sourceClub.id, returnSeason: state.season + offer.seasons,
-      parentContract: { ...state.contract, seasonsRemaining: Math.max(0, state.contract.seasonsRemaining - offer.seasons) } } : state.loan,
-    clubStints, currentCompetition: targetLeague.name,
-    clubHistory: state.clubHistory.some((entry) => entry.clubId === targetClub.id) ? state.clubHistory
-      : [...state.clubHistory, { clubId: targetClub.id, titles: [] }],
-    marketWindow: undefined, marketAfterLoan: undefined, pendingTransfer: undefined };
-  const targetCalendar = startCareerCalendar({ ...nextState, datedSeason: undefined });
-  const caughtUp = advanceCalendarToDate(targetCalendar.calendar, dated.calendar.currentDate, strengthMap(nextState));
-  const known = new Set(dated.calendar.editions.map((edition) => edition.id));
-  const editions = [...dated.calendar.editions, ...caughtUp.calendar.editions.filter((edition) => !known.has(edition.id))];
-  return { ...nextState, datedSeason: { ...dated, calendar: { ...dated.calendar, editions },
-    clubStints, monthly: { ...dated.monthly, monthlySalary: offer.monthlySalary, salarySegments } } };
+  return activateDatedTransfer(state, offer, startCareerCalendar, (career) => strengthMap(career, false));
 }
 
 const monthEnd = (date: string) => new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)), 0)).toISOString().slice(0, 10);
@@ -271,25 +243,96 @@ const isTopDivision = (state: CareerState, clubId: string) => {
   const club = clubs.find((item) => item.id === clubId);
   return !!club && leagueIdFor(state, clubId) === competitionRuleFor(club.country)?.topLeague;
 };
-const strengthMap = (state: CareerState) => Object.fromEntries(clubs.map((club) => {
+const strengthMap = (state: CareerState, includeAthlete = true) => Object.fromEntries(clubs.map((club) => {
   const base = Math.max(1, Math.min(100, (state.clubDynamics?.[club.id]?.strength ?? club.strength)
     + (state.clubStrengthAdjustments?.[club.id] ?? 0)));
-  return [club.id, club.id === state.player.clubId
+  return [club.id, includeAthlete && club.id === state.player.clubId
     ? effectiveMatchStrength(base, computeOvr(state.player), club.strength) : base];
 }).concat(countries.map((country) => {
   const tier = worldCupEligibilityFor(country.name);
   const base = { group1: 84, group2: 69, group3: 55, group4: 42 }[tier];
   const nationalId = `national-${country.code}`;
-  return [nationalId, country.name === state.player.nationality
+  return [nationalId, includeAthlete && country.name === state.player.nationality && worldCupCalled(state.datedSeason)
     ? effectiveMatchStrength(base, computeOvr(state.player), base) : base];
 }))) as Record<string, number>;
 
 const playerNationalId = (state: CareerState) => `national-${countries.find((country) => country.name === state.player.nationality)?.code ?? 'PLAYER'}`;
 
+const isWorldEdition = (edition: CompetitionEdition) => edition.competitionId === 'wc' || edition.competitionId === 'cwc';
+function worldCupCalled(dated: DatedSeasonState | undefined) {
+  if (dated?.worldCupSelection) return dated.worldCupSelection.status === 'called';
+  if (dated?.attention.worldCupCalled) return true;
+  // A legacy save can already be inside the tournament while its old call-up flag is still pending.
+  return !!dated?.attention.worldCupPending && dated.calendar.editions.some((edition) => edition.competitionId === 'wc'
+    && edition.fixtures.some((fixture) => fixture.status === 'complete' || fixture.id === dated.pendingFixtureId));
+}
+
+export function nationalParticipationTerms(dated: DatedSeasonState): { role: ContractRole; expectedMinutes: number } {
+  const selection = dated.worldCupSelection;
+  return !selection || selection.reason === 'legacy' || selection.score >= selection.threshold + 5
+    ? { role: 'estrela', expectedMinutes: 95 }
+    : { role: 'titular', expectedMinutes: 75 };
+}
+
+const worldCupSelectionDate = (edition: CompetitionEdition) => plusDays(edition.start, -1);
+
+export function worldCupSelectionAt(state: CareerState, dated: DatedSeasonState, edition: CompetitionEdition,
+  date: string, unavailable = state.player.injuries > 0): WorldCupSelection {
+  const ovr = computeOvr(state.player);
+  const effectiveOvr = computeOvr({ ...state.player, attributes: technicalMomentAttributes(state, date) });
+  const threshold = worldCupSelectionThreshold(state.player.nationality, state.player.position);
+  const lastRating = state.history.at(-1)?.rating;
+  const rating = lastRating === undefined ? WORLD_CUP_OVR_FLOOR : lastRating * 10;
+  const clubMatches = new Set(dated.calendar.editions.filter((item) => item.competitionId !== 'wc')
+    .flatMap((item) => item.fixtures.filter((fixture) => fixture.date <= date && fixture.status === 'complete').map((fixture) => fixture.id)));
+  const appearances = Object.entries(dated.fixtureAppearances ?? {}).filter(([id]) => clubMatches.has(id));
+  const minutes = appearances.length ? appearances.reduce((sum, [, item]) => sum + (item.played ? item.expectedMinutes : 0), 0) / appearances.length
+    : WORLD_CUP_OVR_FLOOR;
+  const score = worldCupSelectionScore(effectiveOvr, rating, minutes);
+  const legacy = worldCupCalled(dated) || edition.fixtures.some((fixture) => fixture.status === 'complete');
+  const reason = legacy ? 'legacy' : ovr < WORLD_CUP_OVR_FLOOR ? 'ovr' : unavailable ? 'injury' : score < threshold ? 'score' : 'selected';
+  return { date, status: reason === 'selected' || reason === 'legacy' ? 'called' : 'not-called',
+    score, threshold, effectiveOvr, rating, minutes, reason };
+}
+
+function settleWorldCupSelection(state: CareerState, dated: DatedSeasonState, edition: CompetitionEdition, date: string): DatedSeasonState {
+  const selection = worldCupSelectionAt(state, dated, edition, date, Boolean(injuryUnavailableUntil(state, date)));
+  const called = selection.status === 'called';
+  const attention = setWorldCupCall(dated.attention, called);
+  let eventPlan = dated.eventPlan;
+  if (!called) {
+    const season = dated.calendar.season;
+    const planned = createEventPlan(season.id, state, Number(season.startDate.slice(0, 4)), season.competitionSeason === 'european', false);
+    const used = new Set(eventPlan.map((item) => item.id));
+    const additional = planned.filter((item) => item.kind === 'dilemma' && item.date >= date && !used.has(item.id))
+      .slice(0, Math.max(0, attentionLimit(attention, 'dilemma') - eventPlan.filter((item) => item.kind === 'dilemma').length));
+    eventPlan = [...eventPlan, ...additional].sort((a, b) => a.date.localeCompare(b.date));
+  }
+  return { ...dated, attention, eventPlan, worldCupSelection: selection };
+}
+
+function lockWorldEditionGame(state: CareerState, edition: CompetitionEdition): CareerState {
+  if (!isWorldEdition(edition) || state.campaignMiniGames?.[edition.id]) return state;
+  const competition = edition.competitionId === 'wc' ? 'wc' : 'cwc';
+  const game = selectDecisionGame({ seed: domainSeed(state.seed, edition.seasonId, 'world-game', edition.id, 0),
+    season: state.season, position: state.player.position, campaign: true,
+    recent: state.lastWorldMiniGames?.[competition] ? [state.lastWorldMiniGames[competition]!] : undefined,
+    history: state.miniGameHistory });
+  return { ...state, campaignMiniGames: { ...state.campaignMiniGames, [edition.id]: game.id },
+    lastWorldMiniGames: { ...state.lastWorldMiniGames, [competition]: game.id } };
+}
+
 export function careerMoment(fixture: Fixture, edition: CompetitionEdition, state: CareerState, strengths: Record<string, number>): MatchMoment {
   const moment = createMatchMoment({ fixture, edition, careerSeed: state.seed,
     playerId: state.player.id, playerClubId: edition.competitionId === 'wc' ? playerNationalId(state) : state.player.clubId,
     position: state.player.position, effectiveAttributesSnapshot: technicalMomentAttributes(state, fixture.date), strengths });
+  const worldGame = isWorldEdition(edition)
+    ? minigames.find((candidate) => candidate.id === state.campaignMiniGames?.[edition.id]) : undefined;
+  if (worldGame) {
+    if (moment.position === 'GOL') return moment;
+    if (worldGame.mode === 'pressureMap' || worldGame.mode === 'ballTrack') return { ...moment, objective: 'createChance' };
+    return moment.objective === 'assist' || moment.objective === 'createChance' ? { ...moment, objective: 'score' } : moment;
+  }
   const knockoutDecider = (edition.format === 'knockout' || edition.format === 'external')
     && (fixture.phase === 'semifinal' || fixture.phase === 'final');
   if (!knockoutDecider) return moment;
@@ -366,7 +409,7 @@ export function startCareerCalendar(state: CareerState): DatedSeasonState {
       qualification: { status: 'confirmed', source: entry.qualification.source },
     })] };
   }
-  const worldCupPending = (state.season - 2026) % 4 === 0 && computeOvr(state.player) >= 82
+  const worldCupPending = (state.season - 2026) % 4 === 0 && computeOvr(state.player) >= WORLD_CUP_OVR_FLOOR
     && qualifiesForWorldCup(state.player.nationality, state.season);
   const tournamentYear = Number(season.endDate.slice(0, 4));
   const tournamentStart = `${tournamentYear}-05-18`;
@@ -391,27 +434,30 @@ export function startCareerCalendar(state: CareerState): DatedSeasonState {
         id: `edition:wc:${tournamentYear}`, competitionId: 'wc', seasonId: season.id,
         start: tournamentStart, end: tournamentEnd, participants: field.map((country) => `national-${country.code}`),
         format: 'external', seed: state.seed, tiePolicy: 'extraTimeAndPenalties',
-        qualification: { status: 'confirmed', source: 'seleções classificadas e convocação do atleta' },
+        qualification: { status: 'confirmed', source: 'seleções classificadas da edição' },
       }))] };
     }
   }
   let attention = createAttentionBudget(season.id, {
     worldCupPending,
-    debutId: state.onboarding?.stage === 'complete' && state.history.length === 0 ? state.onboarding.debutMomentId : undefined,
+    debutId: state.onboarding?.stage === 'complete' && !state.onboarding.debutMissedForInjury && state.history.length === 0
+      ? state.onboarding.debutMomentId : undefined,
   });
-  if (state.cardEvolution?.season === state.season) attention = consumeAttention(attention, 'card', `card:${state.season}`);
+  if (state.cardEvolution?.season === state.season || state.annualCardSeason === state.season)
+    attention = consumeAttention(attention, 'card', `card:${state.season}`);
   const monthly: MonthlyState = {
     wallet: state.balance, happiness: state.player.happiness ?? 65, fatigue: state.player.fatigue ?? 0, fame: state.player.fame,
     followers: state.player.followers ?? 500,
-    monthlySalary: state.contract.monthlySalary, recurringCosts: [], effects: [], processedMonths: [], processedActionIds: [], ledger: [],
+    monthlySalary: state.contract.seasonsRemaining > 0 ? state.contract.monthlySalary : 0, recurringCosts: [], effects: [], processedMonths: [], processedActionIds: [], ledger: [],
   };
   return {
     version: 1, calendar, attention, monthly, startingAge: state.player.age,
+    annualCardUnavailable: chooseUpgradeCards(state.player.position, state.seed, [], state.player.attributes).length === 0 || undefined,
     birthday: `${String((state.seed % 12) + 1).padStart(2, '0')}-${String((state.seed % 28) + 1).padStart(2, '0')}`,
     eventActions: [], processedCommandIds: [],
-    eventPlan: createEventPlan(season.id, state.seed, Number(season.startDate.slice(0, 4)), season.competitionSeason === 'european', worldCupPending),
+    eventPlan: createEventPlan(season.id, state, Number(season.startDate.slice(0, 4)), season.competitionSeason === 'european', worldCupPending),
     clubStints: [createClubStint(`stint:${season.id}:${playerClub.id}`, playerClub.id,
-      `contract:${season.id}:${playerClub.id}`, season.startDate)],
+      state.contract.id ?? `contract:${season.id}:${playerClub.id}`, season.startDate)],
   };
 }
 
@@ -422,19 +468,19 @@ export function nextCalendarDate(dated: DatedSeasonState): string {
   return target > dated.calendar.season.endDate ? dated.calendar.season.endDate : target;
 }
 
-/** COP-01: no more than seven national-team moments in this edition. */
-export function worldCupMomentAvailable(dated: DatedSeasonState, edition: CompetitionEdition, phase: string): boolean {
+/** One opportunity per eligible fixture, up to the actual edition path. */
+export function worldCupMomentAvailable(dated: DatedSeasonState, edition: CompetitionEdition, _phase: string): boolean {
   if (edition.competitionId !== 'wc') return true;
   const fixtureIds = new Set(edition.fixtures.map((fixture) => fixture.id));
   const used = new Set((dated.momentResults ?? []).filter((result) => fixtureIds.has(result.fixtureId)).map((result) => result.fixtureId)).size;
-  // In the 48-team format a finalist can play eight matches. Keep one of
-  // the seven slots for the final without predetermining qualification.
-  return used < (phase === 'final' ? 7 : 6);
+  return used < worldFixtureOpportunityCount(edition);
 }
 
 export function advanceCareerCalendar(state: CareerState, commandId: string): { state: CareerState; pendingFixture?: Fixture; pendingEvent?: CareerEvent; pendingFamilyPlanId?: string; finished: boolean; delayMs: number } {
+  if (state.retirement) return { state, finished: true, delayMs: 0 };
   let dated = state.datedSeason ?? startCareerCalendar(state);
   if (dated.processedCommandIds.includes(commandId)) return { state, finished: false, delayMs: 0 };
+  state = advanceEligibility(state, dated.calendar.currentDate);
   if (dated.pendingFixtureId) {
     const edition = dated.calendar.editions.find((item) => item.fixtures.some((fixture) => fixture.id === dated.pendingFixtureId));
     const fixture = edition?.fixtures.find((item) => item.id === dated.pendingFixtureId);
@@ -443,10 +489,12 @@ export function advanceCareerCalendar(state: CareerState, commandId: string): { 
       state = openCareerMentalMonth({ ...state, datedSeason: dated }, fixture.date);
       dated = state.datedSeason!;
     }
+    if (!dated.pendingMoment) state = lockWorldEditionGame(state, edition);
     const pendingMoment = dated.pendingMoment ?? careerMoment(fixture, edition, state, strengthMap(state));
+    const nationalTerms = edition.competitionId === 'wc' ? nationalParticipationTerms(dated) : state.contract;
     const fixtureAppearances = { ...dated.fixtureAppearances,
       [fixture.id]: dated.fixtureAppearances?.[fixture.id] ?? { clubId: edition.competitionId === 'wc' ? playerNationalId(state) : state.player.clubId, played: true,
-        role: state.contract.role, expectedMinutes: state.contract.expectedMinutes, injured: false } };
+        role: nationalTerms.role, expectedMinutes: nationalTerms.expectedMinutes, injured: false } };
     return { state: { ...state, datedSeason: { ...dated, pendingMoment, fixtureAppearances } }, pendingFixture: fixture, finished: false, delayMs: 0 };
   }
   if (dated.pendingEventId) return { state: { ...state, datedSeason: dated }, pendingEvent: dated.eventPlan.find((item) => item.id === dated.pendingEventId)?.event, finished: false, delayMs: 0 };
@@ -462,32 +510,51 @@ export function advanceCareerCalendar(state: CareerState, commandId: string): { 
   const urgentNow = dated.eventPlan.find((item) => !item.shown && item.id.startsWith('urgent:relationship:') && item.date <= dated.calendar.currentDate);
   if (urgentNow) return { state: { ...state, datedSeason: { ...dated, pendingEventId: urgentNow.id } }, pendingEvent: urgentNow.event, finished: false, delayMs: 0 };
   if (dated.monthly.processedMonths.includes(dated.calendar.season.endDate.slice(0, 7))) return { state: { ...state, datedSeason: dated }, finished: true, delayMs: 0 };
+  const scheduledTransfer = pendingInSeasonTransfer({ ...state, datedSeason: dated });
+  const transferBoundary = scheduledTransfer?.startsAt && contractDay(scheduledTransfer.startsAt, -1);
+  const oldFixturesPending = transferBoundary && dated.calendar.currentDate === transferBoundary
+    && dated.calendar.editions.some((edition) => edition.fixtures.some((fixture) =>
+      fixture.status === 'scheduled' && fixture.date <= transferBoundary));
+  if (scheduledTransfer && transferBoundary === dated.calendar.currentDate
+    && !oldFixturesPending
+    && (dated.calendar.currentDate !== monthEnd(dated.calendar.currentDate)
+      || dated.monthly.processedMonths.includes(dated.calendar.currentDate.slice(0, 7)))) {
+    state = transferWithinCalendar({ ...state, datedSeason: dated }, scheduledTransfer);
+    dated = state.datedSeason!;
+  }
+  const worldCup = dated.attention.worldCupPending && !dated.worldCupSelection
+    ? dated.calendar.editions.find((edition) => edition.competitionId === 'wc') : undefined;
+  const selectionDate = worldCup && worldCupSelectionDate(worldCup);
+  if (worldCup && selectionDate && dated.calendar.currentDate >= selectionDate) {
+    dated = settleWorldCupSelection(state, dated, worldCup, selectionDate);
+    state = { ...state, datedSeason: dated };
+  }
   const monthTarget = nextCalendarDate(dated);
   const nextArrival = family?.plans.filter((plan) => plan.status === 'pending' && plan.dueAt > dated.calendar.currentDate && plan.dueAt <= monthTarget)
     .sort((a, b) => a.dueAt.localeCompare(b.dueAt))[0];
   const nextDiscovery = state.socialLife?.relationships?.items.flatMap((item) => item.incidents)
     .filter((incident) => !incident.discovered && incident.discoveryDate && incident.discoveryDate > dated.calendar.currentDate && incident.discoveryDate <= monthTarget)
     .map((incident) => incident.discoveryDate!).sort()[0];
-  const target = [monthTarget, ...(nextArrival ? [nextArrival.dueAt] : []), ...(nextDiscovery ? [nextDiscovery] : [])].sort()[0];
+  const target = [monthTarget, ...(nextArrival ? [nextArrival.dueAt] : []), ...(nextDiscovery ? [nextDiscovery] : []),
+    ...(selectionDate && selectionDate > dated.calendar.currentDate ? [selectionDate] : []),
+    ...(transferBoundary && (transferBoundary > dated.calendar.currentDate || oldFixturesPending) ? [transferBoundary] : [])].sort()[0];
+  state = renewShopSubscriptions({ ...state, datedSeason: dated }, `${target.slice(0, 7)}-01`);
+  dated = state.datedSeason!;
   const simulatedDecisions: string[] = [];
   const fixtureAppearances = { ...(dated.fixtureAppearances ?? {}) };
-  const playable = (fixture: Fixture, edition: CompetitionEdition) => {
-    const playerSide = edition.competitionId === 'wc' ? playerNationalId(state) : state.player.clubId;
-    if (fixture.homeId !== playerSide && fixture.awayId !== playerSide) return false;
-    const played = state.player.injuries <= 0 && participationForRole(state.contract.role, state.contract.expectedMinutes,
-      state.seed, dated.calendar.season.id, fixture.id, state.player.id);
-    fixtureAppearances[fixture.id] = { clubId: playerSide, played, role: state.contract.role,
-      expectedMinutes: state.contract.expectedMinutes, injured: state.player.injuries > 0 };
-    if (!played) return false;
+  const chooseMoment = (fixture: Fixture, edition: CompetitionEdition, playerSide: string) => {
     if (edition.competitionId === 'wc') {
       const available = worldCupMomentAvailable(dated, edition, fixture.phase);
       if (!available && fixture.phase === 'final') simulatedDecisions.push(fixture.id);
       return available;
     }
-    if (edition.competitionId === 'cwc') return true;
+    if (edition.competitionId === 'cwc') {
+      if (dated.attention.worldCupCalled && dated.attention.used.sport.length >= attentionLimit(dated.attention, 'sport')) return false;
+      return true;
+    }
     const isFinal = fixture.phase === 'final';
     const competition = competitions.find((item) => item.id === edition.competitionId);
-    const opponentId = fixture.homeId === state.player.clubId ? fixture.awayId : fixture.homeId;
+    const opponentId = fixture.homeId === playerSide ? fixture.awayId : fixture.homeId;
     const club = clubs.find((item) => item.id === state.player.clubId);
     const priority = isFinal ? competition?.kind === 'continental' ? 100 : 85
       : fixture.phase === 'semifinal' ? 75 : fixture.phase.includes('round-of-8') ? 65
@@ -502,12 +569,40 @@ export function advanceCareerCalendar(state: CareerState, commandId: string): { 
     }
     return true;
   };
+  const strengths = strengthMap(state);
+  const baseStrengths = strengthMap(state, false);
+  const playable = (fixture: Fixture, edition: CompetitionEdition) => {
+    const national = edition.competitionId === 'wc';
+    if (national && !worldCupCalled(dated)) return false;
+    const playerSide = national ? playerNationalId(state) : state.player.clubId;
+    if (fixture.homeId !== playerSide && fixture.awayId !== playerSide) return false;
+    const terms = national ? nationalParticipationTerms(dated) : state.contract;
+    const promised = national ? 0 : state.contract.promisedMinutes ?? 0;
+    const expectedMinutes = Math.max(terms.expectedMinutes, promised);
+    const input = { fixtureId: fixture.id, competitionId: edition.competitionId, seasonId: edition.seasonId, date: fixture.date };
+    const prior = national || !state.contract.id || !promised ? [] : Object.values(fixtureAppearances).filter((item) =>
+      item.clubId === playerSide && item.contractId === state.contract.id && !item.injured && item.reason !== 'suspension');
+    const selected = (!national && assuredClubAppearance(state.contract, prior.length, prior.filter((item) => item.played).length))
+      || participationForRole(terms.role, expectedMinutes, state.seed, edition.seasonId, fixture.id, state.player.id);
+    const result = evaluateFixtureEligibility(state, { ...input, selected });
+    state = result.state;
+    fixtureAppearances[fixture.id] = { clubId: playerSide, played: !result.reason, role: terms.role, expectedMinutes,
+      injured: Boolean(injuryUnavailableUntil(state, fixture.date)), ...(!national && { contractId: state.contract.id }), ...(result.reason && { reason: result.reason }) };
+    const baseline = baseStrengths[playerSide];
+    const squad = national ? baseline : clubs.find((club) => club.id === playerSide)?.strength ?? baseline;
+    strengths[playerSide] = result.reason ? baseline : effectiveMatchStrength(baseline, computeOvr(state.player), squad);
+    if (result.reason) return false;
+    const needsMoment = chooseMoment(fixture, edition, playerSide);
+    if (!needsMoment) state = recordPlayedFixtureHealth(state, input);
+    return needsMoment;
+  };
   const before = dated.calendar.editions.flatMap((edition) => edition.fixtures).filter((fixture) => fixture.status === 'complete').length;
-  const stepped = advanceCalendarToDate(dated.calendar, target, strengthMap(state), playable);
+  const stepped = advanceCalendarToDate(dated.calendar, target, strengths, playable);
   let nextDated: DatedSeasonState = { ...dated, calendar: stepped.calendar, fixtureAppearances,
     simulatedDecisions: [...new Set([...(dated.simulatedDecisions ?? []), ...simulatedDecisions])],
     processedCommandIds: [...dated.processedCommandIds, commandId] };
-  state = recordMentalCalendarChanges({ ...state, datedSeason: nextDated }, dated.calendar, stepped.calendar);
+  state = advanceEligibility({ ...state, datedSeason: nextDated }, stepped.calendar.currentDate);
+  state = recordMentalCalendarChanges(state, dated.calendar, stepped.calendar);
   state = advanceCareerMedia(state, stepped.calendar.currentDate);
   nextDated = state.datedSeason!;
   if (stepped.pendingFixture) {
@@ -516,9 +611,10 @@ export function advanceCareerCalendar(state: CareerState, commandId: string): { 
       ? { ...item, date: nextDay(monthEnd(item.date)) <= dated.calendar.season.endDate
         ? nextDay(monthEnd(item.date)) : item.date } : item);
     const edition = nextDated.calendar.editions.find((item) => item.id === stepped.pendingFixture!.editionId)!;
+    state = lockWorldEditionGame(state, edition);
     const moment = careerMoment(stepped.pendingFixture, edition, state, strengthMap(state));
     nextDated = { ...nextDated, pendingFixtureId: stepped.pendingFixture.id, pendingMoment: moment,
-      eventPlan, attention: ['wc', 'cwc'].includes(edition.competitionId) ? nextDated.attention
+      eventPlan, attention: isWorldEdition(edition) && (edition.competitionId === 'wc' || !nextDated.attention.worldCupCalled) ? nextDated.attention
         : consumeAttention(nextDated.attention, 'sport', stepped.pendingFixture.id) };
     return { state: { ...state, datedSeason: nextDated }, pendingFixture: stepped.pendingFixture, finished: false, delayMs: 0 };
   }
@@ -536,21 +632,25 @@ export function advanceCareerCalendar(state: CareerState, commandId: string): { 
     // Sem slot disponível, preserve o incidente e continue sem fechar o mês antes da hora.
     return { state: { ...state, datedSeason: nextDated }, finished: false, delayMs: 0 };
   }
+  if (scheduledTransfer && state.pendingTransfer && transferBoundary === target && target !== monthTarget)
+    return { state: { ...state, datedSeason: nextDated }, finished: false, delayMs: 0 };
   const event = nextDated.eventPlan.find((item) => !item.shown && item.date.slice(0, 7) === month && item.date <= target);
   if (event) {
     const scheduled = event.event.mentalTemplate === 'press-obligation'
       && !state.mentalPublic?.obligations.some((item) => item.id === `press-obligation:${state.season}`)
-      ? { ...everydayEvents[calendarSeed(state.seed, dated.calendar.season.id, 'dilemma-template', event.id, 0) % everydayEvents.length], id: event.id }
+      ? eventFromTemplate(selectEventTemplate(state, 'dilemma', dated.calendar.season.id, event.id), event.id)
       : event.event;
     nextDated = { ...nextDated, pendingEventId: event.id,
       eventPlan: scheduled === event.event ? nextDated.eventPlan : nextDated.eventPlan.map((item) => item.id === event.id ? { ...item, event: scheduled } : item) };
     return { state: { ...state, datedSeason: nextDated }, pendingEvent: scheduled, finished: false, delayMs: 0 };
   }
+  if (selectionDate === target && target < monthTarget)
+    return { state, finished: false, delayMs: 0 };
   const playerFixtures = stepped.calendar.editions.flatMap((edition) => edition.fixtures)
     .filter((fixture) => fixture.status === 'complete' && fixture.score && fixture.date.slice(0, 7) === month
-      && (fixture.homeId === state.player.clubId || fixture.awayId === state.player.clubId));
+      && fixtureAppearances[fixture.id]?.played);
   const matchActions: MonthlyAction[] = playerFixtures.map((fixture) => {
-    const homePlayer = fixture.homeId === state.player.clubId;
+    const homePlayer = fixture.homeId === fixtureAppearances[fixture.id].clubId;
     const goals = totalMatchGoals(fixture.score!);
     const scored = homePlayer ? goals.home : goals.away;
     const conceded = homePlayer ? goals.away : goals.home;
@@ -571,20 +671,20 @@ export function advanceCareerCalendar(state: CareerState, commandId: string): { 
   nextDated = state.datedSeason!;
   const recurringCosts = [...nextDated.monthly.recurringCosts.filter((cost) => !cost.id.startsWith('family:child:')),
     ...(state.socialLife?.family ? familyRecurringCosts(state.socialLife.family, state.contract.monthlySalary, monthEnd(target)) : [])];
-  const closed = closeCalendarMonth({ ...nextDated.monthly, recurringCosts }, month, actions, false, true);
+  const monthlyBeforeClose = nextDated.monthly;
+  const closed = closeCalendarMonth({ ...monthlyBeforeClose, recurringCosts }, month, actions, false, true);
+  state = postCalendarWallet(state, closed.state.ledger.slice(monthlyBeforeClose.ledger.length), closed.state.wallet);
   const after = stepped.calendar.editions.flatMap((edition) => edition.fixtures).filter((fixture) => fixture.status === 'complete').length;
-  const attention = nextDated.attention.worldCupPending && month.endsWith('-06')
-    ? setWorldCupCall(nextDated.attention, true) : nextDated.attention;
-  nextDated = { ...nextDated, attention, monthly: closed.state, lastMonthReport: { month, matches: after - before, salary: state.contract.monthlySalary, delayMs: closed.suggestedDelayMs } };
+  nextDated = { ...nextDated, monthly: closed.state, lastMonthReport: { month, matches: after - before,
+    salary: closed.state.ledger.slice(monthlyBeforeClose.ledger.length).find((entry) => entry.kind === 'salary')?.amount ?? 0, delayMs: closed.suggestedDelayMs } };
   const finished = target === dated.calendar.season.endDate;
   const aged = birthday.length && closed.appliedActionIds.includes(birthday[0].id);
   const player = { ...state.player, age: state.player.age + (aged ? 1 : 0),
-    injuries: Math.max(0, state.player.injuries - 4),
     happiness: closed.state.happiness, fatigue: closed.state.fatigue, fame: closed.state.fame, followers: closed.state.followers };
   const socialLife = state.socialLife?.relationships ? { ...state.socialLife,
     relationships: resolveScheduledDiscovery(state.socialLife.relationships, monthEnd(target)) } : state.socialLife;
   const settled = recordMentalSocialChanges(state, { ...state, player, socialLife, balance: closed.state.wallet, datedSeason: nextDated });
-  return { state: settled, finished, delayMs: closed.suggestedDelayMs };
+  return { state: recoverShopFatigue(settled, target), finished, delayMs: closed.suggestedDelayMs };
 }
 
 export function resolveCalendarCareerEvent(state: CareerState, eventId: string, choiceIndex: number,
@@ -598,6 +698,11 @@ export function resolveCalendarCareerEvent(state: CareerState, eventId: string, 
   const life = planned.kind === 'social' ? ensureSocialLife(state.socialLife, state.seed, dated.calendar.season.id, planned.date) : state.socialLife;
   if (planned.kind === 'social' && !socialAnswer) throw new Error('Conclua a interação social antes de escolher');
   if (socialAnswer === 'solo' && (relationshipAction || familyKind)) throw new Error('Vida reservada não registra encontro');
+  if (planned.event.contentFlags?.includes('friendship-only') && (relationshipAction || familyKind))
+    throw new Error('Escolha uma atividade de amizade para esta cena.');
+  if (planned.event.npcId && personId && planned.event.npcId !== personId)
+    throw new Error('Esta continuação pertence a outra pessoa.');
+  personId ??= planned.event.npcId;
   const socialResult = planned.kind === 'social' ? resolveSocialScene(life!, eventId, planned.date, choice.label, socialAnswer!, personId) : undefined;
   let socialLife = socialResult?.life ?? life;
   if (eventId.startsWith('urgent:relationship:') && socialLife?.relationships) {
@@ -610,7 +715,9 @@ export function resolveCalendarCareerEvent(state: CareerState, eventId: string, 
         const repair = choiceIndex === 0 && item.stage !== 'ex';
         return { ...item, trust: Math.min(100, item.trust + (repair ? 3 : 0)),
           history: [...item.history, { id: historyId, date: planned.date, action: 'descoberta' as const,
-            note: repair ? 'Conversa sincera após a descoberta' : 'Espaço respeitado após a descoberta' }] };
+            note: planned.event.templateId === 'relationship-boundaries'
+              ? repair ? 'Horário combinado para conversar' : 'Espaço respeitado'
+              : repair ? 'Conversa sincera após a descoberta' : 'Espaço respeitado após a descoberta' }] };
       }) } };
   }
   const people = socialLife?.people ?? [];
@@ -626,7 +733,8 @@ export function resolveCalendarCareerEvent(state: CareerState, eventId: string, 
       throw new Error('Romance disponível apenas para adultos');
     const relationships = applySocialRelationshipAction(socialLife!.relationships ?? createRelationshipState(), relationshipAction, {
       date: planned.date, playerBorn: `${Number(planned.date.slice(0,4))-state.player.age}-01-01`,
-      person, actionId: `relationship:${eventId}`, wallet: state.balance, ceremonyCost: 5_000, seed: state.seed, seasonId: dated.calendar.season.id });
+      person, actionId: `relationship:${eventId}`, wallet: state.balance, ceremonyCost: 5_000, seed: state.seed,
+      seasonId: dated.calendar.season.id, gentle: state.contentIntensity === 'gentle' });
     ceremonyCost = relationships.cost;
     socialLife = { ...socialLife!, relationships: relationships.state };
   }
@@ -644,18 +752,22 @@ export function resolveCalendarCareerEvent(state: CareerState, eventId: string, 
   const budget = consumeAttention(dated.attention, planned.kind, eventId);
   const mental = recordMentalCareerChoice(state, planned.event, choiceIndex, planned.date, `choice:${eventId}`);
   const player = { ...mental.player, form: Math.max(0, Math.min(100, state.player.form + (choice.form ?? 0))),
-    injuries: state.player.injuries + (choice.injuryWeeks ?? 0),
     clubIdolatry: { ...state.player.clubIdolatry,
       [state.player.clubId]: Math.max(0, Math.min(100, (state.player.clubIdolatry[state.player.clubId] ?? 0) + (choice.idolatry ?? 0))) } };
-  const monthly = mental.datedSeason!.monthly;
-  const next = { ...mental, player, socialLife, balance: state.balance - ceremonyCost, datedSeason: { ...dated, attention: budget, pendingEventId: undefined,
-    monthly: { ...monthly, wallet: monthly.wallet - ceremonyCost,
-      ledger: ceremonyCost ? [...dated.monthly.ledger, { id: `ceremony:${eventId}`, monthId: planned.date.slice(0,7),
-        kind: 'ceremony', amount: -ceremonyCost, balanceAfter: monthly.wallet - ceremonyCost }] : monthly.ledger },
+  const paid = ceremonyCost ? postWallet(mental, { id: `ceremony:${eventId}`, sourceId: `relationship:${eventId}`,
+    date: planned.date, kind: 'ceremony', amount: -ceremonyCost }) : mental;
+  const contentHistory = planned.event.templateId ? [...(state.contentHistory ?? []), {
+    eventId, templateId: planned.event.templateId, version: planned.event.templateVersion ?? 1,
+    season: state.season, date: planned.date, choice: choiceIndex, npcId: selectedPerson?.id ?? planned.event.npcId,
+  }] : state.contentHistory;
+  const next = { ...paid, player, socialLife, contentHistory, datedSeason: { ...dated, attention: budget, pendingEventId: undefined,
+    monthly: paid.datedSeason!.monthly,
     eventActions: [...dated.eventActions, { id: `event:${eventId}`, date: planned.date, kind: 'event' as const }],
     eventPlan: dated.eventPlan.map((item) => item.id === eventId ? { ...item, shown: true } : item) } };
-  const social = recordMentalSocialChanges(state, next);
-  return socialResult?.success && choiceIndex === 1 && !relationshipAction
+  const social = recordMentalSocialChanges(state, registerEventInjury(
+    planned.event.context === 'imprensa' ? usePressService(next, planned.date) : next,
+    eventId, planned.date, choice.injuryWeeks ?? 0));
+  return socialResult?.success && choiceIndex === 1 && !relationshipAction && (!planned.event.templateId || planned.event.templateId === 'open-afternoon')
     ? recordCareerMentalEvent(social, { id: `family-day:${eventId}`, date: planned.date, kind: 'good_encounter', cause: 'Dia com a família' })
     : social;
 }
@@ -677,7 +789,9 @@ export function resolveCareerCalendarFinal(state: CareerState, fixtureId: string
   const resolved = resolveMatchMoment(dated.pendingMoment, { won, gameId },
     { fixture, edition, strengths: strengthMap(state) });
   const calendar = resolveCalendarFixture(dated.calendar, edition.id, fixtureId, resolved.fixtureScore, fixture.date);
-  return recordMentalCalendarChanges({ ...state, datedSeason: { ...dated, calendar, pendingFixtureId: undefined,
+  const health = recordPlayedFixtureHealth(state, { fixtureId, competitionId: edition.competitionId,
+    seasonId: edition.seasonId, date: fixture.date });
+  return recordMentalCalendarChanges({ ...health, datedSeason: { ...dated, calendar, pendingFixtureId: undefined,
     pendingMoment: undefined, momentResults: [...(dated.momentResults ?? []), resolved.result] } }, dated.calendar, calendar);
 }
 
@@ -717,7 +831,9 @@ export function resolveCareerCalendarSpecialFinal(state: CareerState, result: Sp
   const resolved = resolveMatchMoment(moment, { won, gameId: `special3d:${result.outcome}`, attemptsUsed: result.attemptsUsed },
     { fixture, edition, strengths: strengthMap(state) });
   const calendar = resolveCalendarFixture(dated.calendar, edition.id, fixture.id, resolved.fixtureScore, fixture.date);
-  return recordMentalCalendarChanges({ ...state, datedSeason: { ...dated, calendar, pendingFixtureId: undefined, pendingMoment: undefined,
+  const health = recordPlayedFixtureHealth(state, { fixtureId: fixture.id, competitionId: edition.competitionId,
+    seasonId: edition.seasonId, date: fixture.date });
+  return recordMentalCalendarChanges({ ...health, datedSeason: { ...dated, calendar, pendingFixtureId: undefined, pendingMoment: undefined,
     momentResults: [...(dated.momentResults ?? []), { ...resolved.result, physicalResult: structuredClone(result) }] } }, dated.calendar, calendar);
 }
 
@@ -734,24 +850,32 @@ export function calendarPlayerPerformance(dated: DatedSeasonState, state: Career
     .filter((fixture) => dated.clubStints.some((stint) => fixture.date >= stint.start && (!stint.end || fixture.date < stint.end)
       && (fixture.homeId === stint.clubId || fixture.awayId === stint.clubId)));
   let playerGames = 0, playerGoals = 0, playerAssists = 0, playerCleanSheets = 0, playerSaves = 0, benchAppearances = 0;
+  const clubPerformance: Record<string, ClubSeasonPerformance> = {};
+  const stintPerformance = dated.clubStints.map((stint) => ({ ...stint, games: 0, goals: 0, assists: 0, cleanSheets: 0 }));
   for (const fixture of fixtures) {
     const stint = dated.clubStints.find((item) => fixture.date >= item.start && (!item.end || fixture.date < item.end)
       && (fixture.homeId === item.clubId || fixture.awayId === item.clubId));
     if (!stint) continue;
     const moment = dated.momentResults?.find((item) => item.fixtureId === fixture.id);
-    const played = (!!moment || dated.fixtureAppearances?.[fixture.id]?.played)
+    const appearance = dated.fixtureAppearances?.[fixture.id];
+    const played = moment ? true : appearance?.played
       ?? (state.player.injuries <= 0 && participationForRole(state.contract.role,
         state.contract.expectedMinutes, state.seed, seasonId, fixture.id, state.player.id));
     if (!played) {
-      if (domainSeed(state.seed, seasonId, 'player-bench', fixture.id, 0) % 4 !== 0) benchAppearances++;
+      if (appearance?.reason === 'bench' || (!appearance?.reason && !appearance?.injured
+        && domainSeed(state.seed, seasonId, 'player-bench', fixture.id, 0) % 4 !== 0)) benchAppearances++;
       continue;
     }
+    const club = clubPerformance[stint.clubId] ??= { games: 0, goals: 0, assists: 0, cleanSheets: 0 };
+    const stintStats = stintPerformance[dated.clubStints.indexOf(stint)];
+    stintStats.games++;
+    club.games++;
     playerGames++;
     const goals = totalMatchGoals(fixture.score!);
     const ownGoals = fixture.homeId === stint.clubId ? goals.home : goals.away;
     const conceded = fixture.homeId === stint.clubId ? goals.away : goals.home;
     if (state.player.position === 'GOL') {
-      if (conceded === 0) playerCleanSheets++;
+      if (conceded === 0) { playerCleanSheets++; club.cleanSheets++; stintStats.cleanSheets++; }
       playerSaves += 1 + domainSeed(state.seed, seasonId, 'player-saves', fixture.id, 0) % 6;
       playerSaves += moment?.playerStats.saves ?? 0;
       continue;
@@ -762,10 +886,16 @@ export function calendarPlayerPerformance(dated: DatedSeasonState, state: Career
     const assistRoll = domainSeed(state.seed, seasonId, 'player-assist', fixture.id, 0) / 0x1_0000_0000;
     const remainingGoals = Math.max(0, ownGoals - (moment?.scoreDelta.home ?? 0) - (moment?.scoreDelta.away ?? 0));
     const scored = remainingGoals > 0 && goalRoll < scoringChance ? Math.min(remainingGoals, goalRoll < 0.08 ? 2 : 1) : 0;
-    playerGoals += scored + (moment?.playerStats.goals ?? 0);
-    playerAssists += (remainingGoals > scored && assistRoll < assistingChance ? 1 : 0) + (moment?.playerStats.assists ?? 0);
+    const goalsForPlayer = scored + (moment?.playerStats.goals ?? 0);
+    const assists = (remainingGoals > scored && assistRoll < assistingChance ? 1 : 0) + (moment?.playerStats.assists ?? 0);
+    playerGoals += goalsForPlayer;
+    playerAssists += assists;
+    club.goals += goalsForPlayer;
+    club.assists += assists;
+    stintStats.goals += goalsForPlayer;
+    stintStats.assists += assists;
   }
-  return { playerGames, playerGoals, playerAssists, playerCleanSheets, playerSaves, benchAppearances };
+  return { playerGames, playerGoals, playerAssists, playerCleanSheets, playerSaves, benchAppearances, clubPerformance, stintPerformance };
 }
 
 export function calendarCampaigns(dated: DatedSeasonState, clubId: string): CampaignResult[] {
@@ -832,6 +962,9 @@ function worldCampaignFromEdition(edition: CompetitionEdition, teamId: string, j
   const titleFixture = edition.fixtures.find((fixture) => fixture.phase === 'final' && fixture.status === 'complete');
   const champion = edition.winnerId === teamId && !!titleFixture
     && titleFixture.date >= joinedAt && (!leftAt || titleFixture.date < leftAt);
+  const group = worldGroupStandings(edition, teamId);
+  const teamName = (id: string) => clubs.find((club) => club.id === id)?.name
+    ?? countries.find((country) => `national-${country.code}` === id)?.name ?? id;
   return { id: `${edition.id}:${teamId}`, clubId: edition.competitionId === 'cwc' ? teamId : undefined,
     competitionId: edition.competitionId, competitionName: competition.name,
     category: edition.competitionId === 'wc' ? 'national' : 'world',
@@ -839,18 +972,23 @@ function worldCampaignFromEdition(edition: CompetitionEdition, teamId: string, j
     status: champion ? 'champion' : edition.eliminated[teamId] ? 'eliminated' : 'active',
     phase: champion ? 'Campeão' : matches.at(-1)?.phase ?? 'Fase de grupos',
     matches, prize: competition.prestige * (edition.competitionId === 'wc' ? 180_000 : 150_000),
+    ...(group && { groupName: group.groupName, groupTable: group.ranking.map((row, index) => ({
+      name: teamName(row.id), points: row.points, goalDifference: row.difference, goalsFor: row.goals, position: index + 1,
+    })) }),
     ...(champion ? { title: competition.name } : {}),
     format: edition.competitionId === 'wc' ? 'world-48' : 'club-world-32',
   };
 }
 
 export function calendarNationalCampaign(dated: DatedSeasonState, state: CareerState): CampaignResult | undefined {
+  if (!worldCupCalled(dated)) return undefined;
   const nationalId = playerNationalId(state);
   const edition = dated.calendar.editions.find((item) => item.competitionId === 'wc' && item.participants.includes(nationalId));
   return edition ? worldCampaignFromEdition(edition, nationalId) : undefined;
 }
 
 export function calendarNationalPerformance(dated: DatedSeasonState, state: CareerState) {
+  if (!worldCupCalled(dated)) return undefined;
   const nationalId = playerNationalId(state);
   const edition = dated.calendar.editions.find((item) => item.competitionId === 'wc' && item.participants.includes(nationalId));
   if (!edition) return undefined;
@@ -858,9 +996,10 @@ export function calendarNationalPerformance(dated: DatedSeasonState, state: Care
     && (fixture.homeId === nationalId || fixture.awayId === nationalId));
   const played = fixtures.filter((fixture) => dated.fixtureAppearances?.[fixture.id]?.played).length;
   const moments = dated.momentResults?.filter((result) => fixtures.some((fixture) => fixture.id === result.fixtureId)) ?? [];
+  const eliminated = edition.fixtures.find((fixture) => fixture.id === edition.eliminated[nationalId]?.fixtureId);
   return { competitionId: 'wc', competition: competitions.find((item) => item.id === 'wc')!.name,
     category: 'senior' as const, phase: edition.winnerId === nationalId ? 'Campeão'
-      : edition.eliminated[nationalId] ? 'Eliminado' : 'Fase de grupos',
+      : eliminated ? `Eliminado · ${eliminated.phase}` : 'Fase de grupos',
     games: played, goals: moments.reduce((sum, result) => sum + result.playerStats.goals, 0),
     assists: moments.reduce((sum, result) => sum + result.playerStats.assists, 0),
     qualified: true, reachedFinal: edition.winnerId === nationalId || edition.fixtures.some((fixture) => fixture.phase === 'final'
