@@ -33,7 +33,10 @@ function Listing({ career, item, busy, run, date, resale, hasResidence }: {
   const expiry = activePurchase(career, id)?.expiresOn ?? (item.duration || id === 'fisio' ? shopSeasonExpiry(career, item.duration) : undefined);
   const nextBill = nextShopMonth(date);
   return <article className="ore-product">
-    <img src={`/shop/${id}.png`} alt="" width={288} height={192} loading="lazy" decoding="async" />
+    <div className="ore-product-media">
+      <img src={`/shop/${id}.png`} alt="" width={288} height={192} loading="lazy" decoding="async"
+        onError={event => { event.currentTarget.hidden = true; }} />
+    </div>
     <div className="ore-product-info">
       <header><h3>{item.name}</h3><p className="ore-product-price">{walletMoney(price)}{isSubscription(id) && ' / mês'}</p></header>
       <p>{item.description}</p>

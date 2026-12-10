@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import type { CareerState, Club } from "@/game/types";
 import { computeOvr } from "@/game/overall";
 import { careerMentalDate, careerMentalState, hasCareerPsychologist, technicalMomentAttributes } from "@/game/career-mental";
@@ -14,9 +14,10 @@ const playerPositions = { ATA: "Atacante", MEI: "Meio-campista", GOL: "Goleiro" 
 const decimal = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
 const dateFormatter = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "UTC" });
 
-export function AthleteCard({ career, club, leagueName, onOpenProfile }: {
+export function AthleteCard({ career, club, crest, leagueName, onOpenProfile }: {
   career: CareerState;
   club: Club;
+  crest: ReactNode;
   leagueName?: string;
   onOpenProfile: () => void;
 }) {
@@ -46,7 +47,10 @@ export function AthleteCard({ career, club, leagueName, onOpenProfile }: {
           name={player.name} number={player.shirtNumber} className="ore-athlete-card__portrait" />
         <div className="ore-athlete-card__name">
           <h1 id={nameId}>{player.avatar?.nickname ?? player.name}</h1>
-          <p>{club.name}{leagueName && ` · ${leagueName}`}</p>
+          <div className="ore-athlete-card__club">
+            {crest}
+            <p><strong>{club.name}</strong>{leagueName && <span>{leagueName}</span>}</p>
+          </div>
           <p>{player.age} anos · {playerPositions[player.position]}</p>
           <button type="button" className="ore-athlete-card__profile" onClick={onOpenProfile} aria-label={`Abrir perfil de ${player.name}`}>
             Perfil <span aria-hidden="true">↗</span>

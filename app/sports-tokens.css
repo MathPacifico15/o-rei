@@ -8,35 +8,57 @@
 
 html:root {
   color-scheme: dark;
-  --ore-bg: #0b111b;
-  --ore-surface: #111a28;
-  --ore-panel: #182435;
-  --ore-line: #354459;
-  --ore-text: #f0f5fc;
-  --ore-muted: #adbbce;
-  --ore-cyan: #83d4ea;
-  --ore-gold: #e6be72;
-  --ore-danger: #ff9b9d;
+  --ui-primary: #0b1730;
+  --ui-secondary: #080b10;
+  --ui-accent: #ffd43b;
+  --ui-text-on-accent: #080b10;
+  --ui-text: #f2f5fc;
+  --ui-text-muted: #b6c2d7;
+  --ui-surface-raised: #142341;
+  --ui-border-control: #7485a3;
+  --ui-focus-ring: 3px solid var(--ui-accent);
+  --ui-focus-glow: 0 0 0 6px #ffd43b1a;
+  --ui-accent-hover: #ffe373;
+  --ui-accent-pressed: #eec227;
+  --ui-accent-tint: #ffd43b12;
+  --ui-danger: #ff9b9d;
+  --ui-success: #83e4ab;
+  --ui-space-1: 4px;
+  --ui-space-2: 8px;
+  --ui-space-3: 12px;
+  --ui-space-4: 16px;
+  --ui-space-5: 24px;
+  --ui-space-6: 32px;
+
+  --ore-bg: var(--ui-secondary);
+  --ore-surface: var(--ui-primary);
+  --ore-panel: var(--ui-surface-raised);
+  --ore-line: #394965;
+  --ore-text: var(--ui-text);
+  --ore-muted: var(--ui-text-muted);
+  --ore-cyan: var(--ui-accent);
+  --ore-gold: var(--ui-accent);
+  --ore-danger: var(--ui-danger);
   --ore-radius: 8px;
   --ore-heading: "Rei Anton", "Arial Narrow", sans-serif;
   --ore-body: system-ui, "Segoe UI", sans-serif;
-  --ore-focus: 3px solid #a6e6fc;
-  --ore-overlay: #090f18f5;
+  --ore-focus: var(--ui-focus-ring);
+  --ore-overlay: #080b10f5;
 
   /* Compatibility names used by the existing games and screens. */
   --rei-bg: var(--ore-bg);
   --rei-ink: var(--ore-bg);
   --rei-surface: var(--ore-surface);
   --rei-surface-secondary: var(--ore-panel);
-  --rei-surface-elevated: #202f42;
+  --rei-surface-elevated: var(--ui-surface-raised);
   --rei-text-primary: var(--ore-text);
   --rei-text-secondary: var(--ore-muted);
   --rei-text-subtle: #9daec2;
   --rei-accent: var(--ore-cyan);
-  --rei-accent-hover: #a5e6f5;
+  --rei-accent-hover: var(--ui-accent-hover);
   --rei-prestige: var(--ore-gold);
   --rei-border-soft: var(--ore-line);
-  --rei-border-strong: #597087;
+  --rei-border-strong: var(--ui-border-control);
   --rei-highlight: #ffffff08;
   --rei-shadow-low: 0 2px 8px #0002;
   --rei-shadow-mid: 0 8px 24px #0003;
@@ -46,20 +68,27 @@ html:root {
   --rei-layer-game: 250;
   --rei-radius-control: var(--ore-radius);
   --rei-radius-surface: var(--ore-radius);
-  --rei-space-1: 4px;
-  --rei-space-2: 8px;
-  --rei-space-3: 12px;
-  --rei-space-4: 16px;
-  --rei-space-5: 24px;
-  --rei-space-6: 32px;
-  --rei-motion-instant: 100ms;
-  --rei-motion-fast: 150ms;
-  --rei-motion-standard: 200ms;
-  --rei-motion-card: 260ms;
-  --rei-motion-screen: 320ms;
-  --rei-motion-modal: 280ms;
-  --rei-motion-reveal: 500ms;
-  --rei-ease-out: cubic-bezier(.22, 1, .36, 1);
+  --rei-space-1: var(--ui-space-1);
+  --rei-space-2: var(--ui-space-2);
+  --rei-space-3: var(--ui-space-3);
+  --rei-space-4: var(--ui-space-4);
+  --rei-space-5: var(--ui-space-5);
+  --rei-space-6: var(--ui-space-6);
+  --ui-motion-press: 120ms;
+  --ui-motion-feedback: 150ms;
+  --ui-motion-panel: 220ms;
+  --ui-motion-phase: 300ms;
+  --ui-motion-celebration: 900ms;
+  --ui-motion-curve: cubic-bezier(.22, 1, .36, 1);
+  --ui-press-scale: .98;
+  --rei-motion-instant: var(--ui-motion-press);
+  --rei-motion-fast: var(--ui-motion-feedback);
+  --rei-motion-standard: var(--ui-motion-panel);
+  --rei-motion-card: var(--ui-motion-panel);
+  --rei-motion-screen: var(--ui-motion-phase);
+  --rei-motion-modal: var(--ui-motion-panel);
+  --rei-motion-reveal: var(--ui-motion-phase);
+  --rei-ease-out: var(--ui-motion-curve);
   --rei-ease-exit: cubic-bezier(.4, 0, 1, 1);
   --rei-focus-ring: var(--ore-focus);
   --rei-panel: var(--ore-surface);
@@ -72,6 +101,10 @@ html:root {
   --rei-cyan: var(--ore-cyan);
   --rei-heading: var(--ore-heading);
   --rei-radius: var(--ore-radius);
-  --rei-focus: #a6e6fc;
+  --rei-focus: var(--ui-accent);
   --rei-overlay: var(--ore-overlay);
+}
+
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  html:root { --ui-focus-glow: none; }
 }

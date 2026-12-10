@@ -8,7 +8,7 @@ try {
   const { acceptRenewal, careerStints, negotiateOffer, offerNegotiated } = await vite.ssrLoadModule('/game/career-history.ts');
   const {
     activateContract, assuredClubAppearance, contractEnd, contractSalarySegment, datedContract,
-    resumeLoanParent, scheduleDatedTransfer, validateCareerContracts,
+    resumeLoanParent, scheduleDatedTransfer, validateCareerContracts, currentMarketOffer, contractOfferDates,
   } = await vite.ssrLoadModule('/game/contracts.ts');
   const { advanceCareerCalendar, calendarPlayerPerformance, enterDatedSeason, transferWithinCalendar } = await vite.ssrLoadModule('/game/calendar-career.ts');
   const { proratedMonthlySalary } = await vite.ssrLoadModule('/game/calendar-budget.ts');
@@ -60,6 +60,19 @@ try {
     calendar: { ...state.datedSeason.calendar, currentDate: date } } });
   const proposal = { clubId: clubs.find((club) => club.name === 'Fluminense').id, monthlySalary: 60_000, signingBonus: 5000, seasons: 2,
     role: 'titular', expectedMinutes: 75, promisedMinutes: 80, idolatryChange: -18, kind: 'transfer', offerId: 'junior-window' };
+  const expiring = { ...proposal, startsAt: '2026-06-15', expiresAt: '2026-06-10' };
+  const openWindow = { ...market, offers: [expiring] };
+  const lastDay = reload({ ...at(dated, '2026-06-10'), marketWindow: openWindow });
+  const confirmedOffer = currentMarketOffer(lastDay, expiring);
+  assert.deepEqual(confirmedOffer, expiring, 'deadline is inclusive and persists after reload');
+  assert.deepEqual(contractOfferDates(lastDay, confirmedOffer), { startsAt: '2026-06-15', endsAt: '2028-06-15' });
+  const expired = at(lastDay, '2026-06-11');
+  assert.throws(() => currentMarketOffer(expired, expiring), /expirou/);
+  assert.throws(() => scheduleDatedTransfer(expired, expiring), /expirou/);
+  assert.equal(negotiateOffer(expired, expiring.clubId, mulberry32(1), 'minutes').state, expired);
+  assert.throws(() => currentMarketOffer({ ...lastDay, marketWindow: { ...openWindow, season: 2025 } }, expiring), /janela.*expirou/i);
+  assert.throws(() => reload({ ...lastDay, marketWindow: { ...openWindow, offers: [{ ...expiring, expiresAt: '2026-02-30' }] } }));
+
   const signed = scheduleDatedTransfer(at(dated, '2026-06-10'), proposal, '2026-06-15');
   assert.equal(signed.player.clubId, 'flamengo');
   assert.equal(signed.pendingTransfer.startsAt, '2026-06-15');

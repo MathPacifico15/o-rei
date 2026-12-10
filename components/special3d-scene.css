@@ -1,11 +1,10 @@
 .special3d-overlay {
   --field-text: var(--ore-text, #f1f5fb);
   --field-muted: var(--ore-muted, #aab9cc);
-  --field-panel: var(--ore-surface, #131c29);
-  --field-base: var(--ore-bg, #0b1019);
-  --field-line: var(--ore-border, #334357);
-  --field-focus: var(--ore-cyan, #68d6ed);
-  --field-gold: var(--ore-gold, #f0c77a);
+  --field-panel: var(--ui-primary);
+  --field-base: var(--ui-secondary);
+  --field-line: var(--ui-border-control);
+  --field-accent: var(--ui-accent);
   position: fixed;
   inset: 0;
   width: 100%;
@@ -30,21 +29,23 @@ html:has(.special3d-overlay[open]), body:has(.special3d-overlay[open]) { overflo
   min-width: 44px;
   min-height: 44px;
   padding: .5rem .8rem;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: var(--field-focus);
-  color: #091420;
+  border: 1px solid var(--field-accent);
+  border-radius: var(--rei-radius-control);
+  background: var(--field-accent);
+  color: var(--ui-text-on-accent);
   font: inherit;
   font-weight: 750;
   cursor: pointer;
 }
 .special3d-shell button.special3d-secondary, .special3d-hud button {
   border-color: var(--field-line);
-  background: var(--field-panel);
+  background: var(--ui-surface-raised);
   color: var(--field-text);
 }
+.special3d-shell button:enabled:hover { border-color: var(--field-accent); filter: brightness(1.06); }
+.special3d-shell button:enabled:active { filter: brightness(.92); }
 .special3d-shell button:disabled { opacity: .65; cursor: default; }
-.special3d-shell :is(button, input, summary):focus-visible { outline: 2px solid var(--field-focus); outline-offset: 3px; }
+.special3d-shell :is(button, input, summary):focus-visible { outline: var(--ui-focus-ring); outline-offset: 3px; }
 .special3d-hud {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr) max-content auto;
@@ -53,7 +54,7 @@ html:has(.special3d-overlay[open]), body:has(.special3d-overlay[open]) { overflo
   padding: .5rem max(.65rem, env(safe-area-inset-left));
   min-height: 64px;
   border-bottom: 1px solid var(--field-line);
-  background: var(--field-base);
+  background: var(--field-panel);
 }
 .special3d-score {
   display: inline-flex;
@@ -75,10 +76,11 @@ html:has(.special3d-overlay[open]), body:has(.special3d-overlay[open]) { overflo
   height: clamp(260px, 65dvh, 780px);
   touch-action: none;
   overflow: hidden;
-  background: #132631;
+  background: var(--field-base);
 }
 .special3d-stage canvas { display: block; width: 100%; height: 100%; }
 .special3d-preview { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; pointer-events: none; }
+.special3d-preview polyline { stroke: var(--field-accent); }
 .special3d-intro {
   position: absolute;
   inset: 0;
@@ -91,7 +93,7 @@ html:has(.special3d-overlay[open]), body:has(.special3d-overlay[open]) { overflo
   overflow: auto;
   touch-action: auto;
   text-align: center;
-  background: #0b1019e8;
+  background: color-mix(in srgb, var(--field-base) 92%, transparent);
 }
 .special3d-intro h3, .special3d-result h3 { margin: 0; color: var(--field-text); font-size: clamp(1.4rem, 4vw, 2.15rem); line-height: 1.15; }
 .special3d-intro p { max-width: 44ch; color: var(--field-muted); line-height: 1.5; }
@@ -105,6 +107,7 @@ html:has(.special3d-overlay[open]), body:has(.special3d-overlay[open]) { overflo
   padding: .45rem .75rem;
   min-height: 36px;
   border-bottom: 1px solid var(--field-line);
+  background: var(--field-panel);
   color: var(--field-muted);
   font-size: .82rem;
 }
@@ -117,14 +120,14 @@ html:has(.special3d-overlay[open]), body:has(.special3d-overlay[open]) { overflo
   background: var(--field-panel);
 }
 .special3d-controls label { display: flex; align-items: center; gap: .5rem; min-width: 0; font-size: .82rem; }
-.special3d-controls input { width: 100%; min-width: 44px; min-height: 44px; margin: 0; accent-color: var(--field-focus); }
+.special3d-controls input { width: 100%; min-width: 44px; min-height: 44px; margin: 0; accent-color: var(--field-accent); }
 .special3d-extra { grid-column: 1 / -1; border-top: 1px solid var(--field-line); }
 .special3d-extra summary { min-height: 44px; padding-block: .7rem; color: var(--field-muted); cursor: pointer; }
 .special3d-extra p { color: var(--field-muted); line-height: 1.45; font-size: .82rem; }
 .special3d-extra .special3d-preferences { justify-content: start; margin-block-start: .5rem; }
 .special3d-result { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; padding: 1rem .75rem; background: var(--field-panel); }
 .special3d-result :is(h3, p) { flex-basis: 100%; }
-.special3d-result h3 { color: var(--field-gold); }
+.special3d-result h3 { color: var(--field-accent); }
 .special3d-result p { color: var(--field-muted); }
 .special3d-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 530px) {
@@ -136,6 +139,16 @@ html:has(.special3d-overlay[open]), body:has(.special3d-overlay[open]) { overflo
   .special3d-controls label { flex-direction: column; align-items: stretch; gap: 0; }
   .special3d-controls > button { max-width: 100px; overflow-wrap: anywhere; }
 }
+@media (max-width: 345px) {
+  .special3d-hud { grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--ui-space-1) var(--ui-space-2); }
+  .special3d-hud > strong { grid-area: 2 / 1 / auto / -1; }
+  .special3d-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .special3d-controls > button { grid-column: 1 / -1; max-width: none; }
+}
+@media (max-width: 250px) {
+  .special3d-hud { grid-template-columns: minmax(0, 1fr) auto; }
+  .special3d-hud > button { grid-row: 3; grid-column: 1 / -1; }
+}
 @media (max-height: 500px) {
   .special3d-stage { height: max(235px, 65dvh); }
   .special3d-intro { align-content: start; }
@@ -143,3 +156,12 @@ html:has(.special3d-overlay[open]), body:has(.special3d-overlay[open]) { overflo
 @media (prefers-reduced-motion: reduce) {
   .special3d-overlay { scroll-behavior: auto; }
 }
+
+.special3d-athlete {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--ui-text-muted);
+  font-size: .82rem;
+  overflow-wrap: anywhere;
+}
+.special3d-athlete b { color: var(--ui-accent); }

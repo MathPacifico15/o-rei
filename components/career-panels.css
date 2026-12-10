@@ -171,7 +171,13 @@
   border-radius: var(--ore-radius, .5rem);
   overflow: hidden;
 }
-.ore-product img { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; object-fit: cover; }
+.ore-product-media {
+  aspect-ratio: 3 / 2;
+  background: linear-gradient(145deg, var(--ui-surface-raised), var(--ui-primary));
+  overflow: hidden;
+}
+.ore-product-media img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ore-product-media img[hidden] { display: none; }
 .ore-product-info { display: grid; gap: .6rem; padding: .8rem; }
 .ore-product-info header, .ore-product-details { display: grid; gap: .25rem; }
 .ore-product-details > div { display: grid; grid-template-columns: minmax(0, 5.5rem) minmax(0, 1fr); gap: .4rem .65rem; font-size: .84rem; }

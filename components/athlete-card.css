@@ -1,9 +1,9 @@
 .ore-athlete-card {
   min-width: 0;
-  padding: clamp(.7rem, 2vw, 1.1rem);
+  padding: var(--ui-space-4);
   border: 1px solid var(--ore-line, #334155);
   border-radius: var(--ore-radius, .65rem);
-  background: var(--ore-surface, #121e2d);
+  background: var(--ui-primary);
   color: var(--ore-text, #f0f5fd);
   font-variant-numeric: tabular-nums;
 }
@@ -12,20 +12,42 @@
 .ore-athlete-card__ratings {
   display: flex;
   align-items: center;
-  gap: clamp(.7rem, 2vw, 1rem);
+  gap: var(--ui-space-3);
   min-width: 0;
 }
-.ore-athlete-card__header { display: grid; justify-items: start; }
-.ore-athlete-card__identity { position: relative; flex: 1 1 auto; }
+.ore-athlete-card__header { display: grid; justify-items: start; width: 100%; }
+.ore-athlete-card__identity { position: relative; width: 100%; align-items: flex-start; }
 .ore-athlete-card .ore-athlete-card__portrait {
-  width: clamp(3.6rem, 9.5vw, 5.5rem);
+  width: clamp(48px, 15vw, 64px);
   flex: 0 0 auto;
   border-color: var(--ore-line, #334155);
   border-radius: var(--ore-radius, .65rem);
   overflow: hidden;
 }
 .ore-athlete-card__portrait figcaption { display: none; }
-.ore-athlete-card__name { min-width: 0; }
+.ore-athlete-card__name { min-width: 0; flex: 1 1 auto; }
+.ore-athlete-card__club {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--ui-space-2);
+  margin-block: var(--ui-space-2);
+}
+.ore-athlete-card__club :is(strong, p span) { display: block; }
+.ore-athlete-card__club strong { color: var(--ui-text); }
+.ore-athlete-card__club .crest {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--ui-border-control);
+  border-radius: var(--ore-radius);
+  background: var(--ui-secondary);
+  color: var(--ui-accent);
+  font: 400 .85rem/1 var(--ore-heading);
+  clip-path: none;
+}
+.ore-athlete-card__club .crest img { width: 26px; height: 26px; object-fit: contain; }
 .ore-athlete-card__name h1 {
   margin: 0 0 .12rem;
   color: var(--ore-text, #f0f5fd);
@@ -51,14 +73,14 @@
 .ore-athlete-card__profile span { padding-left: .3rem; }
 .ore-athlete-card__profile::after { position: absolute; inset: 0; content: ""; }
 .ore-athlete-card :is(button, summary):focus-visible {
-  outline: 2px solid var(--ore-cyan, #76dce8);
+  outline: var(--ui-focus-ring);
   outline-offset: 3px;
 }
 .ore-athlete-card__ratings {
   flex: 0 0 auto;
   gap: .4rem;
-  padding: .45rem .65rem;
-  background: var(--ore-panel, #172537);
+  padding: var(--ui-space-2) var(--ui-space-3);
+  background: var(--ui-surface-raised);
   border: 1px solid var(--ore-line, #334155);
   border-radius: var(--ore-radius, .65rem);
 }
@@ -95,3 +117,17 @@
 }
 .ore-athlete-card__modifiers ul { padding: 0 0 .3rem 1.3rem; }
 
+
+@media (max-width: 390px) {
+  .ore-athlete-card { padding: var(--ui-space-3); }
+  .ore-athlete-card__identity { gap: var(--ui-space-2); }
+}
+
+@media (max-width: 500px) {
+  .ore-athlete-card__header { grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--ui-space-2); }
+  .ore-athlete-card__ratings { display: grid; gap: var(--ui-space-2); padding: var(--ui-space-2); }
+  .ore-athlete-card__ratings > span { display: none; }
+  .ore-athlete-card__ratings div { gap: 2px; }
+  .ore-athlete-card__ratings span { font-size: .63rem; }
+  .ore-athlete-card__club { gap: var(--ui-space-1); }
+}

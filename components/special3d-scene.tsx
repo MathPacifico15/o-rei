@@ -8,6 +8,7 @@ import { beginGesture, MAX_ADVANCE_DISTANCE, newCheckpoint, parseCheckpoint, sce
 import { SaveConflictError, SAVE_KEY } from '@/game/persistence';
 import { writeCheckpointIfUnchanged } from '@/game/special3d-checkpoint-store';
 import './special3d-scene.css';
+import { ConfirmedScore } from './confirmed-score';
 
 type Rig = { root: THREE.Group; leftLeg: THREE.Bone; rightLeg: THREE.Bone; leftKnee: THREE.Bone; rightKnee: THREE.Bone; leftArm: THREE.Bone; rightArm: THREE.Bone; leftElbow: THREE.Bone; rightElbow: THREE.Bone; torso: THREE.Bone; head: THREE.Bone };
 type Motion = 'idle' | 'run' | 'receive' | 'pass' | 'shot' | 'header' | 'celebrate' | 'dive';
@@ -140,7 +141,7 @@ function field(scene: THREE.Scene, quality: 'high' | 'low') {
 }
 const CHECKPOINT_PREFIX = 'o-rei:special3d:';
 const controlPhases = ['pass', 'shot', 'header', 'keeperDistribution', 'keeperRead'];
-export default function Special3DScene({ context: frozen, onClose }: { context: FrozenMoment; onClose: (result?: MatchMomentResult) => void }) {
+export default function Special3DScene({ context: frozen, onClose, debutPosition }: { context: FrozenMoment; debutPosition?: string; onClose: (result?: MatchMomentResult) => void }) {
   const [context] = useState(frozen);
   const goalkeeper = context.role === 'keeper';
   const director = sceneDirector(context);
@@ -626,8 +627,9 @@ export default function Special3DScene({ context: frozen, onClose }: { context: 
         <button type="button" onClick={() => onClose()}>Voltar à carreira</button>
       </section> : <>
         <header className="special3d-hud">
+          {debutPosition && <p className="special3d-athlete"><b>{context.avatar.name}</b> · {debutPosition} · Camisa {context.avatar.number}</p>}
           <div className="special3d-score" aria-label={'Seu time ' + homeScore + ', rival ' + awayScore + ', minuto ' + context.minute}>
-            <span>{context.minute}&prime;</span><b>{homeScore} × {awayScore}</b>
+            <span>{context.minute}&prime;</span><b><ConfirmedScore home={homeScore} away={awayScore} separator=" × " /></b>
           </div>
           <strong>{finished ? result : instruction}</strong>
           <span className="special3d-attempts"><span>Tentativas </span><b aria-label={checkpoint.attemptsUsed + ' tentativas usadas de ' + attemptsAllowed}>{checkpoint.attemptsUsed}/{attemptsAllowed}</b></span>
@@ -651,7 +653,8 @@ export default function Special3DScene({ context: frozen, onClose }: { context: 
             <p>{goalkeeper ? 'Passe ao companheiro e defenda o cruzamento.' : director.template === 'cross-header'
               ? 'Espere a bola chegar e cabeceie para o gol.' : director.template === 'shot-block'
                 ? 'Mire na abertura entre o bloqueador e o goleiro.' : 'Passe ao companheiro e finalize quando receber a bola.'}</p>
-            <button type="button" disabled={animationStatus !== 'ready'} onClick={enterField}>{animationStatus === 'loading'
+            {debutPosition && <p id="debut-intro-hint">Entre em campo para pular a apresentação e iniciar o lance.</p>}
+            <button type="button" aria-describedby={debutPosition ? "debut-intro-hint" : undefined} disabled={animationStatus !== 'ready'} onClick={enterField}>{animationStatus === 'loading'
               ? 'Carregando o campo…' : animationStatus === 'error' ? 'Campo indisponível' : 'Entrar em campo'}</button>
           </div>}
           {paused && checkpoint.phase !== 'result' && <div className="special3d-intro special3d-pause">

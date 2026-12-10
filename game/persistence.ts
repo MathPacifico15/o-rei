@@ -10,7 +10,7 @@ import { mentalPublicSchema } from './mental-public';
 import { validateLeisure } from './leisure';
 import { validateShopWallet } from './shop-rules';
 import { validateEligibility } from './eligibility';
-import { validateCareerContracts } from './contracts';
+import { validContractDate, validateCareerContracts } from './contracts';
 
 const finite=z.number().finite();
 const civilDate=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value)=>{
@@ -35,7 +35,7 @@ const debutAttributesSchema = z.object({
 const onboardingSchema=z.object({version:z.literal(1),stage:z.enum(['trial','debut','complete']),trial:trialSchema,profile:z.enum(['equilibrado','matador','arrancador','coletivo','armador','condutor','organizador','reflexos','antecipador','comandante']),youth:youthSchema.optional(),debut:debutResultSchema.optional(),debutMomentId:z.string().optional(),debutAttributesSnapshot:debutAttributesSchema.optional(),debutRating:z.number().min(0).max(10).optional(),sportsMomentsUsed:z.number().int().min(0).max(3).optional(),debutMissedForInjury:z.object({date:civilDate,availableOn:civilDate}).strict().optional()}).strict();
 const eventSchema=z.object({id:z.string(),title:z.string(),copy:z.string(),mentalTemplate:z.enum(['press-rumor','press-publication','press-contract','press-obligation']).optional(),choices:z.array(z.object({label:z.string()}).passthrough()).min(1)}).passthrough();
 const seasonSchema=z.object({season:finite,games:finite,goals:finite,assists:finite,cleanSheets:finite,events:z.array(eventSchema)}).passthrough();
-const offerSchema=z.object({clubId:z.string(),monthlySalary:finite.nonnegative(),seasons:finite,role:z.enum(['promessa','rotacao','titular','estrela']),expectedMinutes:finite,idolatryChange:finite,kind:z.enum(['transfer','loan']).optional()}).passthrough();
+const offerSchema=z.object({expiresAt:z.string().refine(validContractDate).optional(),clubId:z.string(),monthlySalary:finite.nonnegative(),seasons:finite,role:z.enum(['promessa','rotacao','titular','estrela']),expectedMinutes:finite,idolatryChange:finite,kind:z.enum(['transfer','loan']).optional()}).passthrough();
 const marketSchema=z.object({season:finite,offers:z.array(offerSchema),renewal:offerSchema,phase:z.enum(['preference','offers']).optional(),kind:z.enum(['transfer','loan']).optional(),preferredCountry:z.string().optional()}).passthrough();
 
 const momentScoreSchema=z.object({home:z.number().int().nonnegative(),away:z.number().int().nonnegative()}).strict();

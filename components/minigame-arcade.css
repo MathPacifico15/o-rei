@@ -1,11 +1,11 @@
 /* O REI arcade layer. Gameplay geometry stays in the existing arena styles. */
-.arena { --arcade-pitch:#123f32; --arcade-line:#ffffff30; --arcade-gold:#e7c775; --arcade-ball:url('/minigames/arcade-ball.png'); }
+.arena { --arcade-pitch:#123f32; --arcade-line:#ffffff30; --arcade-gold:var(--ui-accent); --arcade-ball:url('/minigames/arcade-ball.png'); }
 .arena header { border-bottom:1px solid #d9b76a45; padding-bottom:12px; }
 .arena header small { font-size:10px; font-weight:800; }
 .arena-toolbar { border:1px solid #ffffff24; border-radius:12px; padding:8px 10px; background:#081b2399; }
 .arena-toolbar span { flex:1; min-width:140px; font-weight:800; letter-spacing:.05em; }
 .arena-toolbar b { min-width:44px; text-align:center; font-variant-numeric:tabular-nums; color:var(--arcade-gold); }
-.arena-play { position:relative; border:1px solid #ffffff20; border-radius:14px; padding:14px; background:linear-gradient(145deg,#174d3b,#0d2c28); box-shadow:inset 0 0 0 1px #ffffff0c,inset 0 -30px 50px #071e2080; }
+.arena-play { position:relative; border:1px solid var(--ui-border-control); border-radius:var(--rei-radius-surface); padding:var(--ui-space-4); background:var(--ui-primary); }
 .arena-play::before { content:''; position:absolute; inset:8px; border:1px solid var(--arcade-line); border-radius:7px; pointer-events:none; }
 .arena-play > * { position:relative; }
 .arena-live-feedback { border-left:3px solid var(--arcade-gold); padding:8px 12px; background:#d9b76a13; border-radius:0 8px 8px 0; }
@@ -45,11 +45,9 @@
 .arena-cup-ball.arcade-ball:empty { background:none; }
 
 /* Two timing games share rules but have different sporting scenes. */
-.arena-mode-timing .arena-play { background:linear-gradient(175deg,#162c34,#244b42 65%,#15322b); }
+.arena-mode-timing .arena-play, .arena-mode-goldZone .arena-play { background:var(--ui-primary); box-shadow:none; }
 .arena-mode-timing .arena-track::before { content:'LINHA DE CHUTE'; position:absolute; bottom:100%; left:0; font:800 10px sans-serif; letter-spacing:.12em; color:#eab4ad; }
-.arena-mode-goldZone .arena-play { background:radial-gradient(ellipse at 50% 0,#d9b76a35,transparent 65%),linear-gradient(#081d2a,#102d2e); }
-.arena-mode-goldZone .arena-track { border-color:#d9b76a !important; box-shadow:0 0 0 5px #d9b76a18 !important; }
-.arena-mode-goldZone .arena-track::before { content:'JANELA DA DECISÃO'; position:absolute; bottom:100%; left:0; font:800 10px sans-serif; letter-spacing:.12em; color:#f2d78c; }
+.arena-mode-goldZone .arena-track::before { content:'JANELA DA DECISÃO'; position:absolute; bottom:100%; left:0; font:800 10px sans-serif; letter-spacing:.12em; color:var(--ui-accent); }
 
 /* Route boards and memory cards. */
 .arena-mode-maze .arena-play,.arena-mode-puzzle .arena-play,.arena-mode-pressureMap .arena-play,.arena-mode-ballTrack .arena-play { background:repeating-linear-gradient(0deg,#17503b 0 34px,#194936 35px 68px); }
@@ -111,18 +109,16 @@
 .arena-mode-puzzle .arena-puzzle { position:relative; box-shadow:0 0 0 5px #e7c77518,0 18px 35px #0008; }
 .arena-mode-puzzle .arena-puzzle button:not(.lit) { background:linear-gradient(145deg,#38825f,#14513e); box-shadow:inset 0 2px #ffffff35,0 4px 0 #06251d; }
 .arena-mode-puzzle .arena-puzzle button:enabled:hover { border-color:#ffe493; box-shadow:inset 0 2px #ffffff55,0 0 16px #f5d47288; }
-.arena-mode-timing .arena-track,.arena-mode-goldZone .arena-track { box-shadow:0 0 0 5px #ffffff0a,0 0 22px #f5d47222 !important; }
+html:root body section:is(.arena-mode-timing, .arena-mode-goldZone) .arena-track { box-shadow:none; }
 .arena-mode-timing .arena-track i { background:linear-gradient(90deg,#a52232,#f05e53,#a52232); }
-.arena-mode-goldZone .arena-track i { background:linear-gradient(90deg,#b88521,#ffe68e,#b88521) !important; }
+html:root body section.arena-mode-goldZone .arena-track i { background:var(--ui-accent); }
 .arena-mode-timing .arena-track b,.arena-mode-goldZone .arena-track b { z-index:2; width:6px; border-radius:3px; }
-.arena-mode-timing .arena-play::after,.arena-mode-goldZone .arena-play::after { content:''; position:absolute; left:50%; top:18px; width:110px; height:110px; border:2px solid #ffffff12; border-radius:50%; transform:translateX(-50%); pointer-events:none; }
-.arena-mode-goldZone .arena-play::after { border-color:#e7c77533; box-shadow:0 0 0 18px #e7c7750b; }
 .arena-mode-code .arena-live-feedback,.arena-mode-puzzle .arena-live-feedback,.arena-mode-timing .arena-live-feedback,.arena-mode-goldZone .arena-live-feedback { animation:arcade-feedback-pop .3s ease-out; }
 .arena-won { position:relative; overflow:hidden; }
-.arena-won::before,.arena-won::after { content:'✦'; position:absolute; color:#f8d675; font-size:30px; pointer-events:none; animation:arcade-celebrate .8s ease-out both; }
+.arena-won::before,.arena-won::after { content:'✦'; position:absolute; color:var(--ui-accent); font-size:30px; pointer-events:none; animation:arcade-celebrate .8s ease-out both; }
 .arena-won::before { left:8%; top:15%; }
 .arena-won::after { right:8%; top:22%; animation-delay:.12s; }
-.arena-won > strong { display:inline-block; padding:8px 14px; border:1px solid #f7d874a0; border-radius:30px; background:#e7c7752b; box-shadow:0 0 25px #e7c77550; }
+.arena-won > strong { display:inline-block; padding:8px 14px; border:1px solid var(--ui-accent); border-radius:30px; background:var(--ui-primary); }
 
 /* Cones stand directly on the turf; the ball is drawn in front and rises beneath one cone. */
 html:root body .arena-cups { border:0; background:repeating-linear-gradient(0deg,#194b37 0 35px,#164431 35px 70px); }

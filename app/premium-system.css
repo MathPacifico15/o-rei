@@ -83,10 +83,6 @@ html:root body :is(button, [role="button"]):disabled {
   box-shadow: none;
   transform: none;
 }
-html:root body :is(button, [role="button"]):not(:disabled):active {
-  transform: translateY(1px) scale(.99);
-  transition-duration: var(--rei-motion-fast);
-}
 html:root body :is(button, [role="button"])[aria-busy="true"] {
   cursor: progress;
   opacity: .75;

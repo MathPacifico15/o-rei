@@ -29,6 +29,13 @@ try {
   assert.equal(onboarding.bestTrial({ pass: 90, shot: 90, control: 90 }, { pass: 40, shot: 40, control: 40 }).attemptIndex, 0);
   assert.equal(onboarding.bestTrial({ pass: 30, shot: 30, control: 30 }, { pass: 100, shot: 100, control: 100 }).attemptIndex, 1);
 
+  const tieFirst = { pass: 65, shot: 65, control: 65 };
+  const tieRetry = { pass: 64, shot: 65, control: 66 };
+  assert.equal(onboarding.trialScore(tieFirst), onboarding.trialScore(tieRetry));
+  const tie = onboarding.bestTrial(tieFirst, tieRetry);
+  assert.equal(tie.attemptIndex, 0, 'first attempt wins a tie');
+  assert.deepEqual(tie.qualities, tieFirst);
+
   const submitBest = (position, seed) => {
     let state = onboarding.startTrial(onboarding.newTrialState(seed, position));
     for (const task of ['pass', 'shot', 'control']) {
@@ -102,6 +109,12 @@ try {
   ];
   const input = { careerSeed: 42, playerId: 'player:1', clubId: 'club:1', position: 'ATA', qualities: { pass: 100, shot: 100, control: 100 }, clubPotential: 100, youthTrophies: trophies };
   const top = onboarding.buildYouthRecord(input);
+  for (const [score, count] of [[0, 0], [35, 1], [70, 2]]) {
+    const record = onboarding.buildYouthRecord({ ...input, clubPotential: 0,
+      qualities: { pass: score, shot: score, control: score } });
+    assert.equal(record.trophies.length, count);
+    assert.deepEqual(onboarding.parseYouthRecord(JSON.parse(JSON.stringify(record))), record);
+  }
   for (const [score, age, bonus] of [[20, 19, 0], [95, 16, 5]]) {
     const youth = onboarding.buildYouthRecord({ ...input, qualities: { pass: score, shot: score, control: score } });
     assert.deepEqual([youth.score, youth.promotionAge, youth.technicalBonus], [score, age, bonus]);

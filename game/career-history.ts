@@ -1,7 +1,7 @@
 import type {CareerState,SeasonResult,ContractOffer} from './types';
 import { cappedSalary, effectiveSalaryBounds, findSalaryClub } from './salary';
 import { computeOvr } from './overall';
-import { activateContract, changeSalarySegments, contractDay, contractEnd, contractSeasonStart, datedContract, nextContractStart, roleMinutes, signingBonusFor } from './contracts';
+import { activateContract, changeSalarySegments, contractEnd, contractSeasonStart, datedContract, offerExpiryReason, renewalEffectiveStart, roleMinutes, signingBonusFor } from './contracts';
 import { domainSeed } from './vnext';
 export interface CareerStint {clubId:string;start:number;end:number;games:number;goals:number;assists:number;cleanSheets:number;titles:string[]}
 export function rememberClubMilestones(state:CareerState):CareerState{
@@ -35,9 +35,9 @@ export function groupedTitles(titles:string[]){return Object.entries(titles.redu
 export function acceptRenewal(state:CareerState,offer:ContractOffer):CareerState {
   if (offer.clubId !== state.player.clubId) return state;
   const dated = state.datedSeason;
-  const current = dated?.calendar.currentDate;
-  const startsAt = current && dated.monthly.processedMonths.includes(current.slice(0, 7))
-    ? contractDay(current, 1) : current ?? nextContractStart(state, offer.clubId);
+  const expired = offerExpiryReason(state, offer);
+  if (expired) throw Error(expired);
+  const startsAt = renewalEffectiveStart(state);
   const previous = datedContract(state, dated?.calendar.season.startDate ?? contractSeasonStart(state, state.player.clubId));
   const renewed = activateContract(previous, offer, startsAt);
   if (renewed === previous) return state;
@@ -63,6 +63,8 @@ export function negotiateOffer(state: CareerState, clubId: string, legacyRandom:
   const market = state.marketWindow;
   const offer = market?.offers.find((item) => item.clubId === clubId);
   if (!market || !offer || offerNegotiated(state, offer)) return { state, message: 'Esta oferta não permite outra negociação.' };
+  const expired = market.season !== state.season ? 'A janela desta temporada expirou.' : offerExpiryReason(state, offer);
+  if (expired) return { state, message: expired };
   const club = findSalaryClub(clubId);
   const ovr = computeOvr(state.player);
   const cap = club ? Math.min(effectiveSalaryBounds(state, club, ovr).maximum, offer.monthlyBudget ?? Infinity) : 0;

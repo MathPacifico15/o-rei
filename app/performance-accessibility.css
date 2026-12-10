@@ -41,9 +41,39 @@ html:root body .arena-ttt button.mark-o.lit { border-color: #ff9299; }
   html:root body .arena-monty-choices { gap: 6px; }
   html:root body .arena-monty-choices button { padding-inline: 3px; }
 }
+/* JS reflects document.hidden on the root; only presentation effects are paused. */
+html:root[data-ore-hidden] {
+  --ui-motion-press: 0ms;
+  --ui-press-scale: 1;
+}
+
+html:root[data-ore-hidden] body :is(.form-wrap, .evolution-wrap, .decision-card, .market-wrap,
+  .career-overlay .shop-wrap, .ore-tools-panel, .training-card, .ore-notice, .toast,
+  .inline-event, .season-summary, .world-decision, .match-briefing, .arena-result, .special3d-result,
+  .generic-trophy, .roulette-pending span, .arena-won > strong, .arena-lost > strong),
+html:root[data-ore-hidden] body :is(.ui-score-confirmed, .arena-code, .arena-won, .arena .button-primary,
+  .form-shell .start-actions button[aria-busy="true"])::after,
+html:root[data-ore-hidden] body .arena-won::before {
+  animation-play-state: paused !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html:root body *,
   html:root body *::before,
   html:root body *::after { scroll-behavior: auto !important; }
-  html:root body .celebration-rays { animation: none !important; }
+  html:root body :is(.form-wrap, .evolution-wrap, .decision-card, .market-wrap,
+    .career-overlay .shop-wrap, .ore-tools-panel, .training-card, .ore-notice, .toast,
+    .inline-event, .season-summary, .world-decision, .match-briefing, .arena-result, .special3d-result,
+    .generic-trophy, .celebration-rays, .roulette-pending span) { animation: none !important; }
+  html:root body .ui-score-confirmed::after { display: none; }
+  html:root body :is(button, [role="button"]) { transition-duration: 0ms !important; scale: none !important; }
+  html:root body .training-game:hover .training-arrow,
+  html:root body .start-actions button:hover span,
+  html:root body :is(.arena-pressure, .arena-track-players) button.lit { transform: none !important; }
+  html:root body :is(.button, .play-button, .season-calendar__advance, .save-chip, .back-button,
+    .market-action, .training-card, .training-game, .position-choice, .club-choice, .shop-close,
+    .athlete-actions button, .save-tools button, .inline-event button, .ore-nav button,
+    .celebration-close, .special3d-shell button):not(:disabled):is(:hover, :active) {
+    transform: none !important;
+  }
 }

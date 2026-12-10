@@ -64,6 +64,36 @@ export function inSeasonTransferDate(state: CareerState, clubId: string, request
     && ['06', '07'].includes(startsAt.slice(5, 7)) ? startsAt : undefined;
 }
 
+export function renewalEffectiveStart(state: CareerState) {
+  const dated = state.datedSeason;
+  const current = dated?.calendar.currentDate;
+  return current && dated.monthly.processedMonths.includes(current.slice(0, 7))
+    ? contractDay(current, 1) : current ?? nextContractStart(state, state.player.clubId);
+}
+
+export function contractOfferDates(state: CareerState, offer: ContractOffer) {
+  const startsAt = offer.clubId === state.player.clubId ? renewalEffectiveStart(state)
+    : inSeasonTransferDate(state, offer.clubId, offer.startsAt) ?? nextContractStart(state, offer.clubId);
+  return { startsAt, endsAt: contractEnd(startsAt, offer.seasons) };
+}
+
+export function offerExpiryReason(state: CareerState, offer: ContractOffer) {
+  const date = state.datedSeason?.calendar.currentDate ?? state.lastCalendarDate;
+  return offer.expiresAt && date && date > offer.expiresAt ? 'Esta proposta expirou.' : undefined;
+}
+
+export function currentMarketOffer(state: CareerState, selected: ContractOffer) {
+  const market = state.marketWindow;
+  if (!market) throw Error('A janela de mercado está fechada.');
+  if (market.season !== state.season) throw Error('A janela desta temporada expirou.');
+  const candidates = selected.clubId === state.player.clubId ? [market.renewal] : market.offers;
+  const offer = candidates.find(item => item.clubId === selected.clubId && item.offerId === selected.offerId);
+  if (!offer) throw Error('Esta proposta não está mais disponível.');
+  const expired = offerExpiryReason(state, offer);
+  if (expired) throw Error(expired);
+  return offer;
+}
+
 export function scheduleDatedTransfer(state: CareerState, offer: ContractOffer, requestedDate?: string): CareerState {
   if (state.pendingTransfer) {
     if (offer.offerId && state.pendingTransfer.offerId === offer.offerId) return state;
@@ -73,8 +103,10 @@ export function scheduleDatedTransfer(state: CareerState, offer: ContractOffer, 
   if (state.datedSeason?.pendingFixtureId || state.datedSeason?.pendingEventId) throw Error('Conclua a decisão pendente antes de assinar.');
   const immediate = inSeasonTransferDate(state, offer.clubId, requestedDate ?? offer.startsAt);
   if (requestedDate && !immediate) throw Error('A data deve estar na janela de junho ou julho do calendário atual.');
-  const startsAt = immediate ?? nextContractStart(state, offer.clubId);
-  return { ...state, pendingTransfer: { ...offer, startsAt, endsAt: contractEnd(startsAt, offer.seasons) },
+  const expired = offerExpiryReason(state, offer);
+  if (expired) throw Error(expired);
+  const terms = requestedDate && immediate ? { startsAt: immediate, endsAt: contractEnd(immediate, offer.seasons) } : contractOfferDates(state, offer);
+  return { ...state, pendingTransfer: { ...offer, ...terms },
     marketWindow: undefined, marketAfterLoan: undefined };
 }
 

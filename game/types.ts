@@ -80,6 +80,7 @@ export interface Player {
 
 export interface ContractOffer {
   offerId?: string;
+  expiresAt?: string;
   startsAt?: string;
   endsAt?: string;
   signingBonus?: number;

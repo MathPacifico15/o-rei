@@ -1,0 +1,103 @@
+/* Season retrospective uses the same surfaces and spacing as the career calendar. */
+.season-summary .season-board { gap: var(--ui-space-4); }
+.season-summary .summary-block {
+  margin-block: var(--ui-space-3);
+  background: var(--ui-primary);
+  border: 1px solid var(--ore-line);
+  border-radius: var(--ore-radius);
+  color: var(--ui-text);
+  font-variant-numeric: tabular-nums;
+}
+.season-summary .season-board .summary-block { margin: 0; }
+.season-summary .summary-heading {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-3) var(--ui-space-4);
+  border-color: var(--ore-line);
+  background: var(--ui-surface-raised);
+}
+.season-summary .summary-heading h3 {
+  margin: 0;
+  color: var(--ui-text);
+  font: 400 clamp(1.15rem, 2.5vw, 1.45rem)/1.15 var(--ore-heading);
+}
+.evolution-recap .summary-heading strong {
+  color: var(--ui-accent);
+  font-size: 1.2rem;
+}
+.evolution-recap .summary-heading strong small { display: inline; color: var(--ui-text-muted); font-size: .72rem; }
+.evolution-recap__details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--ui-space-2);
+  margin: 0;
+  padding: var(--ui-space-3) var(--ui-space-4);
+}
+.evolution-recap__details > div {
+  padding: var(--ui-space-2);
+  border: 1px solid var(--ore-line);
+  border-radius: var(--ore-radius);
+  background: var(--ui-secondary);
+}
+.evolution-recap__details dt, .season-summary .campaign-stage dt { color: var(--ui-text-muted); font-size: .8rem; }
+.evolution-recap__details dd, .season-summary .campaign-stage dd { margin: 3px 0 0; overflow-wrap: anywhere; }
+.evolution-recap__details dd { font-size: .9rem; }
+
+.season-summary .campaign-grid, .season-summary .calendar-list {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-3);
+  background: transparent;
+}
+.season-summary .campaign-card, .season-summary .calendar-list article {
+  min-width: 0;
+  border: 1px solid var(--ore-line);
+  border-radius: var(--ore-radius);
+  background: var(--ui-secondary);
+  opacity: 1;
+}
+.season-summary .campaign-card header {
+  flex-wrap: wrap;
+  padding: var(--ui-space-3);
+  border-color: var(--ore-line);
+}
+.season-summary .campaign-card header small { color: var(--ui-accent); font-size: .72rem; text-transform: uppercase; }
+.season-summary .campaign-card h4 { margin: 4px 0 0; color: var(--ui-text); font-size: 1rem; overflow-wrap: anywhere; }
+.season-summary .campaign-card header strong {
+  border-color: var(--ui-border-control);
+  border-radius: 4px;
+  color: var(--ui-text-muted);
+  font-size: .68rem;
+}
+.season-summary .campaign-card.eliminated header strong { border-color: currentColor; color: var(--ui-danger); }
+.season-summary .campaign-card.champion header strong { border-color: currentColor; color: var(--ui-accent); background: var(--ui-accent-tint); }
+.season-summary .campaign-stage {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+  padding: var(--ui-space-3);
+  color: var(--ui-text);
+  font-size: .85rem;
+}
+.season-summary .campaign-matches { margin: 0; padding: 0 var(--ui-space-3) var(--ui-space-2); list-style: none; }
+.season-summary .campaign-match { grid-template-columns: minmax(0, 1fr) minmax(2.5rem, auto); padding: var(--ui-space-2) 0; border-color: var(--ore-line); }
+.season-summary .campaign-match :is(small, span) { display: block; color: var(--ui-text-muted); font-size: .78rem; white-space: normal; overflow-wrap: anywhere; }
+.season-summary .campaign-match span { color: var(--ui-text); font-size: .9rem; }
+.season-summary .campaign-match > :last-child { justify-self: end; text-align: end; }
+.season-summary .campaign-match strong { color: var(--ui-text); font-size: 1rem; }
+.season-summary .campaign-match.won strong { color: var(--ui-success); }
+.season-summary .campaign-match.lost strong { color: var(--ui-danger); }
+.season-summary .calendar-list article { padding: var(--ui-space-3); }
+.season-summary .calendar-list :is(b, small) { color: var(--ui-text); font-size: .9rem; white-space: normal; overflow-wrap: anywhere; }
+.season-summary .calendar-list small { color: var(--ui-text-muted); font-size: .82rem; }
+.season-summary .campaign-card :is(.campaign-empty, .campaign-field) { display: block; padding: var(--ui-space-2) var(--ui-space-3); color: var(--ui-text-muted); }
+.season-summary .campaign-card :is(.campaign-group, .campaign-groups) { margin-inline: var(--ui-space-3); border-color: var(--ore-line); }
+.season-summary .campaign-card details summary { min-height: 44px; padding-block: var(--ui-space-3); color: var(--ui-accent); font-size: .76rem; }
+.season-summary .campaign-card details summary:focus-visible { outline: var(--ui-focus-ring); outline-offset: 2px; }
+.season-summary .campaign-group p { grid-template-columns: 2rem minmax(0, 1fr) auto; border-color: var(--ore-line); }
+.season-summary .campaign-group p small { grid-column: 2; grid-row: 2; color: var(--ui-text-muted); }
+.season-summary .campaign-group p strong { grid-column: 3; grid-row: 1; color: var(--ui-text); }
+.season-summary .title-chips span, .season-summary .consequences-block li { font-size: .9rem; }
+.season-summary .title-chips span { color: var(--ui-accent); border-color: var(--ui-accent); background: var(--ui-accent-tint); }
+.season-summary .consequences-block ul { color: var(--ui-text); }

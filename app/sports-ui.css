@@ -10,6 +10,7 @@ html:root body .app-shell { background: var(--ore-bg); }
 html:root body :is(button, a[href], input, select, textarea, summary):focus-visible {
   outline: var(--ore-focus);
   outline-offset: 3px;
+  box-shadow: var(--ui-focus-glow);
 }
 html:root body :is(.app-shell, .career-overlay, .ore-hub) :is(button, summary, input:not([type=checkbox]), select) {
   min-block-size: 44px;
@@ -17,7 +18,7 @@ html:root body :is(.app-shell, .career-overlay, .ore-hub) :is(button, summary, i
 html:root body :is(.app-shell, .ore-hub) :is(input:not([type=checkbox]), select) {
   max-inline-size: 100%;
 }
-html:root body :is(.button-primary, .play-button) { clip-path: none; border-radius: var(--ore-radius); color: #071a23; }
+html:root body :is(.button-primary, .play-button) { clip-path: none; border-radius: var(--ore-radius); color: var(--ui-text-on-accent); }
 
 .ore-hub { min-block-size: 100svh; }
 .ore-header { border-bottom: 1px solid var(--ore-line); background: var(--ore-surface); }
@@ -35,8 +36,13 @@ html:root body :is(.button-primary, .play-button) { clip-path: none; border-radi
   border: 1px solid transparent; border-radius: var(--ore-radius); background: transparent; color: var(--ore-muted);
   font: 650 .9rem/1.2 var(--ore-body);
 }
-.ore-nav button[aria-current="page"] { background: var(--ore-panel); color: var(--ore-cyan); border-color: var(--ore-line); }
 .ore-nav button:not(:disabled):hover, .ore-aux button:not(:disabled):hover, .ore-tools > summary:hover { color: var(--ore-text); background: var(--ore-panel); }
+.ore-nav button[aria-current="page"] {
+  background: var(--ui-accent-tint);
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
+  font-weight: 750;
+}
 .ore-aux { display: flex; gap: 4px; align-items: center; }
 .ore-tools { position: relative; }
 .ore-tools > summary { list-style: none; cursor: pointer; }
@@ -80,10 +86,10 @@ html:root body :is(.button-primary, .play-button) { clip-path: none; border-radi
 html:root body .ore-hub .dashboard-shell { background: transparent; padding: 24px; }
 html:root body .ore-hub .dashboard-grid {
   width: min(1216px, 100%); margin: auto; display: grid;
-  grid-template-columns: minmax(0, 1fr); gap: 20px;
+  grid-template-columns: minmax(0, 1fr); gap: var(--ui-space-4); align-items: start;
 }
 .ore-career-aside { min-width: 0; display: grid; gap: 14px; align-content: start; }
-.ore-profile-dialog { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; color: var(--ore-text); }
+.ore-profile-dialog { background: transparent; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; color: var(--ore-text); }
 .ore-profile-dialog::backdrop { background: var(--rei-overlay); }
 .ore-career-aside .ore-dashboard-tools > button { flex: 1 1 auto; }
 html:root body .ore-hub .season-panel {
@@ -125,13 +131,37 @@ html:root body .career-overlay .training-game > span:first-child { min-width: 0;
 html:root body .training-game p, html:root body .training-heading p { color: var(--ore-muted); font-size: .85rem; }
 html:root body .training-heading { border-bottom: 1px solid var(--ore-line); }
 
-html:root body .ore-home .start-content { width: min(1110px, 100%); }
-.ore-home-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(210px, .73fr); align-items: center; gap: clamp(18px, 6vw, 80px); padding-block: clamp(26px, 8vw, 95px); }
-.ore-home-grid .start-heading { margin: 0; }
+html:root body .ore-home .start-content {
+  width: min(1110px, calc(100% - 2 * var(--ui-space-4)));
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-items: center;
+  aspect-ratio: 16 / 9;
+  padding: clamp(var(--ui-space-4), 5vw, 64px);
+  margin-block: var(--ui-space-4) var(--ui-space-5);
+  margin-inline: auto;
+  border: 1px solid var(--ore-line);
+  border-radius: var(--ore-radius);
+  overflow: hidden;
+  background: linear-gradient(120deg, var(--ui-secondary) 16%, var(--ui-primary) 100%);
+}
+.ore-home-art, .ore-home-grid::before {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.ore-home-art { z-index: -2; }
+.ore-home-art img { width: 100%; height: 100%; display: block; object-fit: cover; object-position: 58% 50%; }
+.ore-home-art img[hidden] { display: none; }
+.ore-home-grid::before {
+  content: "";
+  z-index: -1;
+  background: linear-gradient(90deg, #080b10f2 0%, #080b10e8 30%, #080b10cc min(88%, 580px), #080b100f 100%);
+}
+.ore-home-grid .start-heading { max-width: min(100%, 31rem); margin: 0; }
 .ore-home .start-heading h1 { color: var(--ore-text); }
 .ore-home .start-heading h1 > span { color: var(--ore-muted); }
-.ore-home-emblem { margin: 0; padding: clamp(15px, 4vw, 45px); border: 1px solid var(--ore-line); border-radius: var(--ore-radius); background: linear-gradient(145deg, var(--ore-panel), var(--ore-bg)); }
-.ore-home-emblem img { display: block; width: 100%; height: auto; max-height: 285px; object-fit: contain; }
 .ore-home .feature-row { margin-top: 18px; }
 .ore-home .feature-row > span { font-size: .82rem; }
 
@@ -147,13 +177,12 @@ html:root body .form-shell .field-note[role="alert"] { color: var(--ore-danger);
 html:root body .form-shell .topbar { border-color: var(--ore-line); }
 
 @media (min-width: 970px) {
-  html:root body .ore-hub .dashboard-grid { grid-template-columns: minmax(0, 1fr) minmax(270px, 320px); }
-  .ore-career-aside { grid-column: 2; grid-row: 1; }
-  .ore-hub .dashboard-main { grid-column: 1; grid-row: 1; }
+  html:root body .ore-hub .dashboard-grid { grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .ore-hub .dashboard-main { grid-column: 2; grid-row: 1 / span 2; }
+  .ore-career-aside { grid-column: 1; grid-row: 2; }
 }
 @media (max-width: 969px) {
   .ore-hub .dashboard-grid > * { min-width: 0; }
-  .ore-career-aside { grid-row: 1; }
 }
 @media (max-width: 690px) {
   .ore-header-inner { grid-template-columns: 1fr auto; min-height: 58px; gap: 8px; padding-inline: 12px; }
@@ -163,10 +192,89 @@ html:root body .form-shell .topbar { border-color: var(--ore-line); }
   .ore-aux button, .ore-tools > summary { font-size: .76rem; padding: 7px 8px; }
   .ore-tab-page, html:root body .ore-hub .dashboard-shell { padding: 12px; }
   .ore-notice { inset-block-end: calc(68px + env(safe-area-inset-bottom)); }
-  .ore-home-grid { grid-template-columns: 1fr; padding-block: 20px; }
-  .ore-home-emblem { display: none; }
+  html:root body .ore-home .start-content { aspect-ratio: 4 / 5; align-items: end; }
+  .ore-home-grid::before {
+    background: linear-gradient(180deg, #080b1014 0%, #080b10cc 28%, #080b10f2 68%, #080b10 100%);
+  }
+  .ore-home-grid .start-heading h1 { margin-block-start: var(--ui-space-2); }
   .ore-profile-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   html:root body .ore-hub .season-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   html:root body .ore-hub .inline-offers article { grid-template-columns: minmax(36px, auto) minmax(0, 1fr); }
   html:root body .ore-hub .inline-offers article > button { grid-column: 2; justify-self: start; }
+}
+
+/* Shared actions and status surfaces used by the home and career. */
+html:root body :is(.button-primary, .play-button, .season-calendar button.season-calendar__advance):not(:disabled) {
+  background: var(--ui-accent);
+  border: 1px solid var(--ui-accent);
+  color: var(--ui-text-on-accent);
+}
+html:root body :is(.button-primary, .play-button, .season-calendar button.season-calendar__advance):not(:disabled):hover {
+  background: var(--ui-accent-hover);
+  color: var(--ui-text-on-accent);
+}
+html:root body :is(.button-primary, .play-button, .season-calendar button.season-calendar__advance):not(:disabled):active {
+  background: var(--ui-accent-pressed);
+  color: var(--ui-text-on-accent);
+}
+html:root body :is(.ore-nav, .ore-aux, .ore-calendar-actions, .ore-home) :is(button, summary):active:not(:disabled) {
+  border-color: var(--ui-border-control);
+}
+html:root body :is(.season-calendar button.season-calendar__advance, .ore-nav button, .ore-aux button, .ore-dashboard-tools button, .button-primary):disabled {
+  background: var(--ui-surface-raised);
+  border: 1px solid var(--ui-border-control);
+  color: var(--ui-text-muted);
+  opacity: 1;
+  cursor: not-allowed;
+}
+html:root body :is(.ore-home .save-chip, .ore-home .button-ghost, .ore-dashboard-tools button, .ore-notice button):not(:disabled) {
+  background: var(--ui-primary);
+  border: 1px solid var(--ui-border-control);
+  color: var(--ui-text);
+}
+html:root body :is(.ore-home .save-chip, .ore-home .button-ghost, .ore-dashboard-tools button, .ore-notice button):hover:not(:disabled) {
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
+}
+.ore-home .feature-row > span {
+  border: 1px solid var(--ore-line);
+  border-radius: var(--ore-radius);
+  background: var(--ui-primary);
+}
+html:root body :is(.ore-home .feature-row b, .season-calendar__label, .ore-score) { color: var(--ui-accent); }
+html:root body .ore-calendar-actions button[aria-pressed="true"] {
+  background: var(--ui-accent-tint);
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
+}
+html:root body .ore-profile-dialog :is(.ore-profile, .ore-profile-grid li),
+html:root body :is(.ore-notice, .match-briefing, .world-decision) {
+  background: var(--ui-primary);
+  border: 1px solid var(--ore-line);
+  color: var(--ui-text);
+}
+html:root body .career-overlay[role="status"] {
+  display: grid;
+  place-items: center;
+  padding: var(--ui-space-5);
+  color: var(--ui-text);
+}
+html:root body .form-wrap[role="alert"] { border-inline-start: 3px solid var(--ui-danger); }
+html:root body .form-wrap[role="alert"] .eyebrow { color: var(--ui-danger); }
+.ore-score {
+  display: inline-block;
+  padding: 0 var(--ui-space-2);
+  margin-inline: var(--ui-space-1);
+  background: var(--ui-secondary);
+  border: 1px solid var(--ore-line);
+  border-radius: var(--ore-radius);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 767px) {
+  .ore-hub .ore-nav {
+    padding-inline-start: max(8px, env(safe-area-inset-left));
+    padding-inline-end: max(8px, env(safe-area-inset-right));
+  }
+  .ore-hub .dashboard-shell { scroll-padding-block-end: calc(76px + env(safe-area-inset-bottom)); }
 }

@@ -1,0 +1,46 @@
+.ore-confirmation {
+  max-width: min(35rem, calc(100vw - 24px));
+  width: 100%;
+  max-height: calc(100dvh - 32px);
+  padding: var(--ui-space-5);
+  color: var(--ui-text);
+  background: var(--ui-primary);
+  border: 1px solid var(--ui-border-control);
+  border-radius: var(--ore-radius);
+  font-family: var(--ore-body);
+  overflow-wrap: anywhere;
+}
+.ore-confirmation::backdrop { background: #080b10e8; }
+.ore-confirmation h2 { margin: 0 0 var(--ui-space-3); font: 400 clamp(1.35rem, 5vw, 1.8rem)/1.2 var(--ore-heading); }
+.ore-confirmation h3 { margin-block: var(--ui-space-3) var(--ui-space-2); }
+.ore-confirmation p, .ore-confirmation small { color: var(--ui-text-muted); }
+.ore-confirmation > form > footer { display: flex; flex-wrap: wrap; justify-content: end; gap: var(--ui-space-2); margin-top: var(--ui-space-4); }
+html:root body .ore-confirmation button {
+  min-height: 44px; padding: var(--ui-space-2) var(--ui-space-3); border: 1px solid var(--ui-border-control);
+  border-radius: var(--ore-radius); color: var(--ui-text); background: var(--ui-secondary); font-weight: 700;
+}
+html:root body .ore-confirmation button.ore-confirmation__submit { background: var(--ui-accent); color: var(--ui-text-on-accent); border-color: var(--ui-accent); }
+html:root body .ore-confirmation button:disabled { opacity: .55; cursor: default; }
+html:root body .ore-confirmation button:focus-visible { outline: var(--ui-focus-ring); outline-offset: 3px; }
+.ore-confirmation .ore-confirmation__reason { color: var(--ui-danger); }
+.ore-decision-terms {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: var(--ui-space-2);
+  margin-block: var(--ui-space-2); font-size: .84rem; font-variant-numeric: tabular-nums;
+}
+.ore-decision-terms > div { min-width: 0; padding: var(--ui-space-2); border: 1px solid var(--ore-line); border-radius: var(--ore-radius); background: var(--ui-surface-raised); }
+.ore-decision-terms dt { color: var(--ui-text-muted); }
+.ore-decision-terms dd { margin: 2px 0 0; color: var(--ui-text); font-weight: 700; overflow-wrap: anywhere; }
+.ore-hand { display: grid; gap: var(--ui-space-2); }
+.ore-hand > h3 { margin-block: 0; }
+.ore-hand .card-grid .training-card { min-width: 0; }
+html:root body .ore-hand .training-card[aria-pressed="true"] { border-color: var(--ui-accent); }
+html:root body .ore-hand[data-skip-reveal="true"] .training-card { animation: none; }
+.ore-hand .ore-hand__skip { justify-self: start; }
+.ore-choice-options { display: grid; gap: var(--ui-space-2); margin-top: var(--ui-space-3); }
+html:root body .ore-choice-options button { text-align: start; min-height: 44px; }
+.ore-choice-options button small { display: block; }
+.market-inline .ore-decision-terms { grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr)); }
+
+@media (max-width: 500px) {
+  .ore-confirmation { padding: var(--ui-space-3); }
+}

@@ -14,8 +14,21 @@ try {
   assert.deepEqual(calendar.totalMatchGoals({ home: 1, away: 0, aggregate: { home: 1, away: 3 } }), { home: 1, away: 0 }, 'aggregate is not the score of this leg');
   const { SeasonCalendar } = await server.ssrLoadModule('/components/season-calendar.tsx');
   const { clubs } = await server.ssrLoadModule('/game/catalog.ts');
-  const displayed = renderToStaticMarkup(React.createElement(SeasonCalendar, { seasonStart: '2026-01-01', seasonEnd: '2026-12-31', currentDate: '2026-06-01', editions: [{ id: 'cup', competitionName: 'Copa', category: 'COPA', format: 'knockout', startDate: '2026-05-01', endDate: '2026-06-01', status: 'champion', phase: 'final', fixtures: [{ id: 'f', date: '2026-06-01', phase: 'final', opponentName: 'Rival', status: 'played', homeGoals: 1, awayGoals: 1, homePenalties: 5, awayPenalties: 4 }] }] }));
-  assert.match(displayed, /1–1 · pênaltis 5–4/, 'calendar displays the shootout separately from match goals');
+  const displayed = renderToStaticMarkup(React.createElement(SeasonCalendar, {
+    season: 2026, state: 'paused', seasonStart: '2026-01-01', seasonEnd: '2026-12-31', currentDate: '2026-06-01',
+    editions: [{ id: 'cup', competitionId: 'cup', competitionName: 'Copa', category: 'COPA', format: 'knockout',
+      status: 'champion', phase: 'final', fixtures: [
+        { id: 'f', date: '2026-06-01', phase: 'final', opponentName: 'Rival', homeName: 'Clube', awayName: 'Rival', status: 'played',
+          score: { home: 1, away: 1, aggregate: { home: 2, away: 2 }, extraTime: { home: 0, away: 0 }, penalties: { home: 5, away: 4 } } },
+        { id: 'missing-score', date: '2026-05-23', phase: 'semifinal', opponentName: 'Outro rival',
+          homeName: 'Outro rival', awayName: 'Clube', status: 'played' },
+      ] }],
+  }));
+  for (const [label, score] of [['Tempo normal', '1–1'], ['Agregado', '2–2'], ['Prorrogação', '0–0'], ['Pênaltis', '5–4']]) {
+    assert.ok(displayed.includes('<dt>' + label + '</dt><dd>' + score + '</dd>'), label + ' uses its own score');
+  }
+  assert.match(displayed, /Jogado · placar indisponível/, 'absent legacy score is labeled');
+
 
   const santos = clubs.find((club) => club.id === 'santos');
   const confianca = clubs.find((club) => club.name === 'Confiança');
