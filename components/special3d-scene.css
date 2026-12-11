@@ -95,6 +95,10 @@ html:has(.special3d-overlay[open]), body:has(.special3d-overlay[open]) { overflo
   text-align: center;
   background: color-mix(in srgb, var(--field-base) 92%, transparent);
 }
+.special3d-intro--debut {
+  background: linear-gradient(#080b10ca, #0b1730df) center / cover,
+    url("/home/debut-tunnel.webp") center 62% / cover, #0b1730;
+}
 .special3d-intro h3, .special3d-result h3 { margin: 0; color: var(--field-text); font-size: clamp(1.4rem, 4vw, 2.15rem); line-height: 1.15; }
 .special3d-intro p { max-width: 44ch; color: var(--field-muted); line-height: 1.5; }
 .special3d-preferences { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; }

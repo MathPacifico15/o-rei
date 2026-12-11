@@ -648,7 +648,7 @@ export default function Special3DScene({ context: frozen, onClose, debutPosition
             <p>Abra o lance em um navegador com WebGL2 para continuar da mesma tentativa.</p>
             <button type="button" disabled={leaving} onClick={exit} aria-label="Sair e manter checkpoint">Voltar com o lance salvo</button>
           </div>}
-          {!unsupported && !paused && checkpoint.phase === 'intro' && <div className="special3d-intro">
+          {!unsupported && !paused && checkpoint.phase === 'intro' && <div className={debutPosition ? 'special3d-intro special3d-intro--debut' : 'special3d-intro'}>
             <h3>{title}</h3>
             <p>{goalkeeper ? 'Passe ao companheiro e defenda o cruzamento.' : director.template === 'cross-header'
               ? 'Espere a bola chegar e cabeceie para o gol.' : director.template === 'shot-block'

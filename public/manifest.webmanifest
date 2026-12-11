@@ -5,9 +5,10 @@
   "lang": "pt-BR",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#101312",
-  "theme_color": "#101312",
+  "background_color": "#080B10",
+  "theme_color": "#0B1730",
   "icons": [
-    { "src": "/o-rei-logo.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    { "src": "/home/orei-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/home/orei-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
   ]
 }

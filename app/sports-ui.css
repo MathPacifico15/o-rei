@@ -121,7 +121,31 @@ html:root body .season-stats .stat-tile { background: var(--ore-panel); border-c
 html:root body .season-stats .stat-tile span { font: 650 .68rem/1.3 var(--ore-body); }
 html:root body .season-stats .stat-tile.gold b, html:root body .celebration-card h1 { color: var(--ore-gold); }
 html:root body :is(.celebration-frame, .celebration-rays) { display: none; }
-html:root body .celebration-card .generic-trophy { color: var(--ore-gold); background: none; filter: none; text-shadow: none; }
+html:root body .celebration-card .generic-trophy {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: clamp(90px,18vw,160px);
+  aspect-ratio: 1;
+  color: var(--ore-gold);
+  background: none;
+  filter: none;
+  text-shadow: none;
+}
+.generic-trophy > span { font-size: clamp(56px,12vw,108px); }
+.generic-trophy img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--ui-border-control);
+  border-radius: var(--ore-radius);
+  background: var(--ui-primary);
+  visibility: hidden;
+}
+.generic-trophy img[data-loaded] { visibility: visible; }
+.generic-trophy:has(img[data-loaded]:not([hidden])) > span { visibility: hidden; }
+.generic-trophy img[hidden] { display: none; }
 html:root body .celebration-card :is(p, small) { color: var(--ore-muted); }
 html:root body .career-overlay { background: var(--ore-overlay); }
 html:root body .career-overlay .shop-wrap { background: var(--ore-surface); border-color: var(--ore-line); border-radius: var(--ore-radius); }

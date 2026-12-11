@@ -274,7 +274,7 @@ try {
   const blocked = await profile(320, { balance: 0, player: { ...player, age: 17 } });
   try {
     const { page } = blocked;
-    await page.route('**/shop/carro.png', route => route.abort());
+    await page.route('**/shop/carro.webp', route => route.abort());
     await tab(page, 'Loja').click();
     await choose(page, 'Patrimônio').click();
     const car = card(page, 'carro');

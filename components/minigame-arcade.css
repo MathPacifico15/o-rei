@@ -144,9 +144,9 @@ html:root body .arena-cup-shape { inset:4px 0 0; background:url('/minigames/arca
 .arena-pairs button.equipment-3 span { background-image:url('/minigames/arcade-star-v2.png'); }
 .arena-pairs button.equipment-4 span { background-image:url('/minigames/arcade-glove.png'); }
 .arena-pairs button.equipment-5 span { background-image:url('/minigames/arcade-target.png'); }
-.arena-pairs button.equipment-6 span { background-image:url('/o-rei-logo.png'); background-size:contain !important; }
+.arena-pairs button.equipment-6 span { background-image:url('/home/orei-wordmark.svg'); background-size:contain !important; }
 .arena-pairs button.equipment-7 span { background-image:url('/minigames/arcade-goal.png'); }
-.arena-pairs button.equipment-hidden span { font-size:0; background:url('/o-rei-logo.png') center/75% no-repeat; opacity:.7; }
+.arena-pairs button.equipment-hidden span { font-size:0; background:url('/home/orei-wordmark.svg') center/75% no-repeat; opacity:.7; }
 
 html:root body .arena-ttt button.mark-x { color:#42ec79; background:#123626; border-color:#309a55; }
 html:root body .arena-ttt button.mark-x.lit { color:#eaffef; background:#157b39; border-color:#42ec79; box-shadow:0 0 0 3px #42ec79,0 0 22px #42ec79; }

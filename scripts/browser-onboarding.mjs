@@ -152,6 +152,15 @@ try {
     assert.match(await athleteHUD.innerText(), /37/);
     assert.match(await athleteHUD.innerText(), new RegExp(position === 'MEI' ? 'Meia|Meio-campista|MEI' : label + '|' + position, 'i'));
     await page.getByText(position === 'GOL' ? /Passe ao companheiro e defenda o cruzamento/ : /Passe ao companheiro e finalize/).waitFor();
+    const tunnel = page.locator('.special3d-intro--debut');
+    assert.match(await tunnel.evaluate(element => getComputedStyle(element).backgroundImage), /debut-tunnel\.webp/);
+    const tunnelImage = await page.evaluate(async () => {
+      const image = new Image();
+      image.src = '/home/debut-tunnel.webp';
+      await image.decode();
+      return [image.naturalWidth, image.naturalHeight];
+    });
+    assert.deepEqual(tunnelImage, [1200, 675]);
     await capture('objetivo-estreia');
     await page.getByRole('button', { name: 'Entrar em campo' }).click();
     await page.keyboard.press('Escape');

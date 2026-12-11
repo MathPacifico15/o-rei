@@ -168,6 +168,9 @@ try {
         assert.equal(pending.datedSeason.pendingEventId, fixture.planned.id);
         assert.equal(await scene.getAttribute('data-event-id'), fixture.planned.id);
         assert.equal(await scene.getAttribute('data-person-id'), fixture.first.id);
+        const portrait = scene.locator('.narrative-person__initials svg');
+        assert.equal(await portrait.count(), 1);
+        const portraitMarkup = await portrait.innerHTML();
         const pendingSnapshot = pending.datedSeason.eventPlan.find((entry) => entry.id === fixture.planned.id);
         await page.reload();
         await openCareer();
@@ -175,6 +178,7 @@ try {
         const reloaded = (await readSave()).career;
         assert.equal(reloaded.datedSeason.pendingEventId, fixture.planned.id);
         assert.deepEqual(reloaded.datedSeason.eventPlan.find((entry) => entry.id === fixture.planned.id), pendingSnapshot);
+        assert.equal(await portrait.innerHTML(), portraitMarkup);
         assert.equal(await scene.getAttribute('data-person-id'), fixture.first.id);
         assert.match(await scene.innerText(), new RegExp(fixture.first.givenName + ' ' + fixture.first.surname));
         const complete = scene.getByRole('button', { name: 'Concluir cena' });
@@ -200,7 +204,7 @@ try {
         const navigation = page.getByRole('navigation', { name: 'Navegação da carreira' });
         await act(navigation.getByRole('button', { name: 'Vida', exact: true }));
         const life = page.getByRole('region', { name: 'Pessoas e vínculos' });
-        const contactCard = life.locator('[data-person-id="' + fixture.first.id + '"]');
+        const contactCard = life.locator('article:not([data-relationship-id])[data-person-id="' + fixture.first.id + '"]');
         await contactCard.waitFor();
         const committed = (await readSave()).career;
         const person = committed.socialLife.people.find((entry) => entry.id === fixture.first.id);

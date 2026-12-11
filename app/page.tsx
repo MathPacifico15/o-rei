@@ -286,7 +286,7 @@ function ClubCrest({ club, small = false }: { club: Club; small?: boolean }) {
       : <img src={source} alt={label} onError={() => setFailedSource(source)} />}
   </span>;
 }
-function Brand({ compact = false }: { compact?: boolean }) { return <div className={`brand ${compact ? "brand-compact" : ""}`}><img src="/home/orei-wordmark.webp" width={352} height={176} alt="O REI — bola de couro e coroa" /></div>; }
+function Brand({ compact = false }: { compact?: boolean }) { return <div className={`brand ${compact ? "brand-compact" : ""}`}><img src="/home/orei-wordmark.svg" width={352} height={176} alt="O REI — bola de couro e coroa" /></div>; }
 
 function createInitialState(data: { name: string; position: Position; club: Club; foot: Player["preferredFoot"]; height: number; shirt: number; nationality: string; mode: "normal" | "generational"; playStyle?: PlayStyle; avatar: AvatarIdentity; profile: TrialProfile }): CareerState {
   const seed = Date.now();
@@ -333,6 +333,7 @@ export default function Home() {
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
   const walletActionLock = useRef(false);
   const [walletBusy, setWalletBusy] = useState(false);
+  const [hasPortableBackup, setHasPortableBackup] = useState(false);
   const [resumeScreen, setResumeScreen] = useState<Screen>("career");
   const playtestEnabled = hydrated && new URLSearchParams(window.location.search).get('playtest') === '1';
   const measuringWorldCup = career?.datedSeason?.calendar.editions.some((edition) =>
@@ -365,6 +366,7 @@ export default function Home() {
     queueMicrotask(() => {
       if (cancelled) return;
       knownSave.current = localStorage.getItem(SAVE_KEY);
+      setHasPortableBackup(Boolean(localStorage.getItem(PORTABLE_BACKUP_KEY)));
       const loaded = readSave(localStorage);
       if (loaded.warning) setToast(loaded.warning);
       if (loaded.save) {
@@ -1064,7 +1066,7 @@ export default function Home() {
   }
   if (saveConflict || saveError) return <main className="app-shell form-shell"><section className="form-wrap" role="alert"><div className="eyebrow">{saveConflict ? 'CONFLITO DE SAVE' : 'FALHA AO SALVAR'}</div><h1>{saveConflict ? 'A carreira mudou em outra aba.' : 'Não foi possível salvar a carreira.'}</h1><p>{saveConflict ? 'Esta aba foi pausada para proteger o save mais recente.' : `Esta aba foi pausada para proteger seu progresso. Detalhe: ${saveError}.`} Recarregue para continuar com o último save. Se quiser guardar as alterações desta aba, exporte-as antes; o arquivo não inclui um lance 3D em andamento.</p><div className="start-actions"><button className="button button-primary" onClick={() => window.location.reload()}>RECARREGAR CARREIRA</button><button className="button button-ghost" onClick={() => { if (!pendingSave.current) return; const url = URL.createObjectURL(new Blob([JSON.stringify(pendingSave.current)], { type: 'application/json' })); const link = document.createElement('a'); link.href = url; link.download = 'o-rei-carreira-desta-aba.json'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }}>EXPORTAR ESTA ABA</button></div></section></main>;
   if (typeof window !== "undefined" && new URLSearchParams(window.location.search).has("laboratorio")) return <MinigameLaboratory />;
-  if (screen === "home") return <><Start hasCareer={Boolean(career)} cloud={Boolean(cloudSession)} onNew={() => setScreen("create")} onContinue={() => setScreen(resumeScreen)} onAccount={() => { if (cloudSession) void openAccount(cloudSession); else setScreen("account"); }} /><div className="save-tools"><label>IMPORTAR BACKUP<input type="file" accept="application/json" onChange={async(e)=>{const file=e.target.files?.[0];if(!file)return;try{importCareerBackup(localStorage,await file.text());window.location.reload()}catch(error){setToast((error as Error).message)}}}/></label>{typeof window!=="undefined"&&localStorage.getItem(PORTABLE_BACKUP_KEY)&&<button onClick={()=>{try{const raw=localStorage.getItem(PORTABLE_BACKUP_KEY);if(!raw)throw Error("Ainda não há backup anterior à sincronização.");importCareerBackup(localStorage,raw);window.location.reload()}catch(error){setToast((error as Error).message)}}}>RECUPERAR ANTES DA SINCRONIZAÇÃO</button>}{toast&&<p role="alert">{toast}</p>}</div></>;
+  if (screen === "home") return <><Start hasCareer={Boolean(career)} cloud={Boolean(cloudSession)} onNew={() => setScreen("create")} onContinue={() => setScreen(resumeScreen)} onAccount={() => { if (cloudSession) void openAccount(cloudSession); else setScreen("account"); }} /><div className="save-tools"><label>IMPORTAR BACKUP<input type="file" accept="application/json" onChange={async(e)=>{const file=e.target.files?.[0];if(!file)return;try{importCareerBackup(localStorage,await file.text());window.location.reload()}catch(error){setToast((error as Error).message)}}}/></label>{hasPortableBackup&&<button onClick={()=>{try{const raw=localStorage.getItem(PORTABLE_BACKUP_KEY);if(!raw)throw Error("Ainda não há backup anterior à sincronização.");importCareerBackup(localStorage,raw);window.location.reload()}catch(error){setToast((error as Error).message)}}}>RECUPERAR ANTES DA SINCRONIZAÇÃO</button>}{toast&&<p role="alert">{toast}</p>}</div></>;
   if (screen === "create") return <Create onBack={() => setScreen("home")} onCreate={begin} />;
   if (screen === "account") return <Account onBack={() => setScreen("home")} onSignedIn={(session) => { localStorage.setItem(CLOUD_SESSION_KEY, JSON.stringify(session)); setCloudSession(session); openAccount(session); }} />;
   if (screen === "sync" && cloudCareer && career) return <SyncChoice local={career} cloud={cloudCareer.career} pending={syncing} message={toast} onChoose={useCloudChoice} />;
@@ -1225,7 +1227,7 @@ export default function Home() {
             catch (error) { setToast((error as Error).message); }
           }} /></label>
           <button type="button" onClick={() => recoverSave(BACKUP_KEY)}>Recuperar backup</button>
-          {typeof window !== "undefined" && localStorage.getItem(PORTABLE_BACKUP_KEY) &&
+          {hasPortableBackup &&
             <button type="button" onClick={() => recoverSave(PORTABLE_BACKUP_KEY)}>Recuperar antes da sincronização</button>}
         </div></details>
       </div>
@@ -1865,7 +1867,7 @@ function Celebration({ celebration, onClose }: { celebration: Celebration; onClo
     return () => window.clearTimeout(timer);
   }, [celebration, dismissOnce]);
   const accessOnly = Boolean(celebration.access) && celebration.title === "Jogo do Acesso";
-  return <main className="app-shell celebration-shell"><div className="celebration-frame" /><section className="celebration-card"><div className="celebration-rays" /><div className="generic-trophy" aria-label="Troféu dourado">🏆</div>{accessOnly ? <><div className="eyebrow">NOVO CAPÍTULO</div><h1>VOCÊ CONSEGUIU<br />O ACESSO À</h1><h2>{celebration.access}</h2></> : <><div className="eyebrow">NOITE DE GLÓRIA</div><h1>VOCÊ FOI CAMPEÃO<br />DO/DA</h1><h2>{celebration.title}</h2>{celebration.access && <p>ACESSO GARANTIDO À {celebration.access}</p>}</>}<button className="celebration-close" onClick={dismissOnce}>CONTINUAR A HISTÓRIA →</button></section></main>;
+  return <main className="app-shell celebration-shell"><div className="celebration-frame" /><section className="celebration-card"><div className="celebration-rays" /><div className="generic-trophy" aria-hidden="true"><span>{accessOnly ? "↑" : "🏆"}</span>{!accessOnly && <img src="/home/trophy.webp" alt="" width={240} height={240} decoding="async" onLoad={event => { event.currentTarget.dataset.loaded = "true"; }} onError={event => { event.currentTarget.hidden = true; }} />}</div>{accessOnly ? <><div className="eyebrow">NOVO CAPÍTULO</div><h1>VOCÊ CONSEGUIU<br />O ACESSO À</h1><h2>{celebration.access}</h2></> : <><div className="eyebrow">NOITE DE GLÓRIA</div><h1>VOCÊ FOI CAMPEÃO<br />DO/DA</h1><h2>{celebration.title}</h2>{celebration.access && <p>ACESSO GARANTIDO À {celebration.access}</p>}</>}<button className="celebration-close" onClick={dismissOnce}>CONTINUAR A HISTÓRIA →</button></section></main>;
 }
 function MiniGame({game,result,moment,onFinish,seed,player,playStyle}:{seed:number;player:Player;playStyle:PlayStyle;game:MiniGameDefinition;result:SeasonResult|null;moment?:MatchMoment;onFinish:(result:MiniResult)=>void}) {
   const difficulty=game.difficulty==='easy'?'easy':game.difficulty==='hard'||game.difficulty==='veryHard'?'hard':'standard';

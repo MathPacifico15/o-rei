@@ -83,7 +83,7 @@ function Listing({ career, item, busy, select }: { career: CareerState; item: Sh
   return <article className="ore-product" data-product-id={item.id} data-price={quote.price}>
     <div className="ore-product-media">
       <span className="ore-product-fallback" aria-hidden="true">{item.icon || item.name.slice(0, 2).toUpperCase()}</span>
-      <img src={'/shop/' + item.id + '.png'} alt="" width={288} height={192} loading="lazy" decoding="async"
+      <img src={'/shop/' + item.id + '.webp'} alt="" width={288} height={192} loading="lazy" decoding="async"
         onError={event => { event.currentTarget.hidden = true; }}/>
     </div>
     <div className="ore-product-info">

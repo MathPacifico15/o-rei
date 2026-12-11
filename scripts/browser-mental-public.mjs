@@ -69,7 +69,7 @@ try {
   await life(page);
   const wellbeing = page.getByRole('region', { name: 'Bem-estar', exact: true });
   const media = page.getByRole('region', { name: 'Mídia', exact: true });
-  await wellbeing.getByText('Sob pressão', { exact: true }).waitFor();
+  await wellbeing.locator('.mental-public__mood').filter({ hasText: /^Sob pressão$/ }).waitFor();
   const impact = wellbeing.locator('.mental-public__cause');
   assert.equal(await impact.getAttribute('data-effect-id'), 'press-test');
   assert.deepEqual(await impact.locator('time').evaluateAll(nodes => nodes.map(node => node.dateTime)), ['2026-03-10', '2026-04-01']);
@@ -104,7 +104,7 @@ try {
   const before = await page.evaluate(() => JSON.parse(localStorage.getItem('o-rei-career')).career.mentalPublic);
   await page.reload();
   await life(page);
-  await wellbeing.getByText('Sob pressão', { exact: true }).waitFor();
+  await wellbeing.locator('.mental-public__mood').filter({ hasText: /^Sob pressão$/ }).waitFor();
   const after = await page.evaluate(() => JSON.parse(localStorage.getItem('o-rei-career')).career.mentalPublic);
   assert.deepEqual(after, before);
   assert.equal(await wellbeing.locator('.mental-public__cause').getAttribute('data-effect-id'), 'press-test');
@@ -118,9 +118,9 @@ try {
   const later = await profile(future, 320, 'reduce');
   await life(later.page);
   const resumed = later.page.getByRole('region', { name: 'Bem-estar', exact: true });
-  await resumed.getByText('Eufórico', { exact: true }).waitFor();
+  await resumed.locator('.mental-public__mood').filter({ hasText: /^Eufórico$/ }).waitFor();
   assert.equal(await resumed.locator('.mental-public__cause').getAttribute('data-effect-id'), 'continental');
-  assert.equal(await resumed.getByText('Sob pressão', { exact: true }).count(), 0);
+  assert.equal(await resumed.locator('.mental-public__mood').filter({ hasText: /^Sob pressão$/ }).count(), 0);
   assert.equal(await later.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(later.errors, []);
   if (output) await resumed.screenshot({ path: join(output, 'bem-estar-apos-vigencia-320.png') });

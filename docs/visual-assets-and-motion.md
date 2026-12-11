@@ -20,15 +20,18 @@ Em movimento reduzido, esses efeitos ficam suprimidos. Valor, instrução, foco 
 |---|---|---|---|---|
 | `public/home/stadium-wide.webp` | Estádio ficcional gerado com ImageGen para O REI. Sem marcas ou imagens de terceiros incorporadas. | 1280 × 720, 72.316 B | Horizontal. Estádio com gol e refletores do centro para a direita. A imagem prioriza a home e o gradiente protege a coluna de texto. | Decorativa, `alt=""`. O fundo reservado em CSS permanece se houver falha. |
 | `public/home/stadium-portrait.webp` | Segundo recorte da mesma arte. | 640 × 800, 51.358 B | Vertical, com o gol e as arquibancadas centrais. `picture` seleciona o recorte para telas de até 690 px, mantendo o texto em HTML na metade inferior. | Mesmo conteúdo e CTA no fallback. |
-| `public/home/orei-wordmark.webp` | Derivado reduzido do logo já versionado de O REI. A origem anterior à inclusão em Git não possui licença separada localizada. | 352 × 176, 6.418 B | 2:1 declarado no cabeçalho de `Brand`. Carregamento padrão. O PNG anterior permanece nas referências do manifesto e ícones. | Nome e descrição do logotipo no atributo `alt`. |
-| `public/shop/*.png` | Arte legada do catálogo, adicionada em `baa28e7`. Autoria e licença específica não foram localizadas. | 19 PNGs de 288 × 192, 166.615 B ao todo. | Recorte central 3:2, `loading="lazy"` e `decoding="async"`, quando a Loja monta o catálogo. | `alt=""` ao lado do nome e descrição do produto. O espaço mantém 3:2 e o fundo permanece se a imagem falhar. |
+| `public/home/orei-wordmark.svg` | Vetor desenhado para o projeto, com lettering e bola coroada próprios. | Caixa de 352 × 176, 742 B | 2:1 na marca e nas cartas do Pareamento Rápido. | Nome e descrição do logotipo no atributo `alt` do cabeçalho. |
+| `public/home/orei-mark.svg` e `orei-icon-{192,512}.png` | Símbolo de autoria do projeto, rasterizado com Sharp para o manifesto e ícone da aplicação. | 450 B no SVG. PNGs de 192 × 192 e 512 × 512, 4.318 B e 15.562 B. | Símbolo central com margem para máscara. | O manifesto mantém o nome O REI em texto. |
+| `public/shop/*.webp` | Iconografia gerada com ImageGen para O REI e recortada com Sharp a partir de uma prancha de 4 × 5. | 19 WebPs de 288 × 192, 68.260 B ao todo. | Objeto central 3:2, com `loading="lazy"` e `decoding="async"` quando a Loja monta o catálogo. | `alt=""` ao lado do texto do produto. A proporção e o ícone de fallback permanecem em falha. |
+| `public/home/debut-tunnel.webp` | Túnel ficcional gerado com ImageGen para O REI. | 1200 × 675, 27.084 B | Gol central e luz baixa, com gradiente sob o texto. Requisitado pela abertura da estreia 3D. | Fundo azul-escuro, objetivo e ação em HTML. |
+| `public/home/trophy.webp` | Troféu ficcional recortado da prancha de ícones gerada para O REI. | 240 × 240, 6.760 B | Bola dourada com louros centralizada. Requisitada na celebração de título confirmado. | Ícone de taça com falha de imagem. Título e competição permanecem em texto. Acesso usa uma seta. |
+| `NarrativePortrait` em `components/narrative-person.tsx` | Desenho vetorial do projeto. Tons de pele, cortes e roupas vêm do avatar salvo do NPC. | SVG inline de 40 × 40 px, sem requisição de imagem. | Retrato central dentro de caixa de 44 px nas cenas e nos vínculos. | Iniciais para avatar ausente ou desconhecido. Nome e ocupação ficam em texto. |
 | `public/fonts/Anton-Regular.ttf` | Anton, SIL OFL 1.1. Licença em `public/fonts/Anton-OFL.txt`. | 170.812 B | Carregada quando a manchete é usada. `font-display: swap`, seguida de Arial Narrow e sem serifa no fallback. | Manchete continua sendo texto. |
 
 A home só requisita o recorte escolhido. O estádio tem prioridade alta e não é pré-carregado nas outras entradas. As versões WebP foram recortadas e codificadas com o Sharp já disponível entre as dependências do projeto. Nenhuma biblioteca de execução foi adicionada.
 
-## Próximas imagens
+## Origem da arte
 
-- **Túnel de estreia.** Usar a mesma direção de luz do estádio, espaço sem letreiros e bordas livres para o HUD. Carregar ao abrir a estreia. O campo continua sendo referência quando a arte faltar.
-- **Retratos ficcionais.** Usar a identidade persistente dos personagens como referência. Reservar o contorno de rosto e o enquadramento para telas pequenas. Manter o nome ao lado do retrato e as iniciais como alternativa.
-- **Loja.** Trabalhar na proporção 3:2, com objeto legível sobre fundo escuro. Registrar a origem de cada substituição antes de publicar.
-- **Troféus.** Criar peças originais ligadas ao tipo de conquista, com espaço reservado. Nome, competição e ano continuam em texto e funcionam se a imagem não carregar.
+As instruções de geração pediram um túnel noturno vazio em perspectiva central, com luz âmbar baixa, e uma prancha de símbolos dourados isolados sobre azul-escuro para o catálogo e o troféu. Ambas pediram composições ficcionais, sem marcas, clubes reais, letreiros ou fotos fornecidas por terceiros.
+
+Os derivados usados anteriormente para marca e catálogo ficam no histórico do projeto, com origem anterior sem comprovação localizada. As telas e o manifesto usam agora as referências desta tabela.

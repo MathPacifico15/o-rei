@@ -12,8 +12,9 @@ export const metadata: Metadata = {
     "codex-preview": "development",
   },
   icons: {
-    icon: "/o-rei-logo.png",
-    shortcut: "/o-rei-logo.png",
+    icon: "/home/orei-icon-192.png",
+    apple: "/home/orei-icon-192.png",
+    shortcut: "/home/orei-icon-192.png",
   },
 };
 
