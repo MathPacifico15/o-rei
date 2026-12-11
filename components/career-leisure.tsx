@@ -5,7 +5,9 @@ import {
   rouletteColor, rouletteLimit, rouletteSpins, seasonOutings, settleRouletteBet, startOuting,
   type Outing, type RouletteChoice,
 } from '@/game/leisure';
-import { walletMoney } from '@/game/wallet';
+import { walletDate, walletMoney } from '@/game/wallet';
+import { CareerDate } from './career-panel-parts';
+import { DecisionConfirmation } from './decision-confirmation';
 
 export type WalletAction = (update: (current: CareerState) => CareerState) => Promise<boolean>;
 
@@ -161,6 +163,7 @@ export function OutingPanel({ career, busy, walletBusy, onAction }: {
   career: CareerState; busy: boolean; walletBusy: boolean; onAction: WalletAction;
 }) {
   const [late, setLate] = useState(false);
+  const [confirmNightclub, setConfirmNightclub] = useState(false);
   const [acceptedWarning, setAcceptedWarning] = useState<string>();
   const pending = career.outings?.find((outing) => outing.status === 'pending');
   const outings = seasonOutings(career);
@@ -168,8 +171,8 @@ export function OutingPanel({ career, busy, walletBusy, onAction }: {
   const nightclubBlock = outingBlock(career, 'nightclub');
   const friendsBlock = outingBlock(career, 'friends');
   const warning = late ? outingCommitment(career) : undefined;
-  return <section className="wallet-leisure">
-    <h3>Tempo livre</h3>
+  return <section className="wallet-leisure ore-outing" aria-label="Tempo livre">
+    <header><h3>Tempo livre</h3><CareerDate date={walletDate(career)}/></header>
     <p>{outings.length} de 2 saídas nesta temporada · Intervalo de 90 dias</p>
     {outings.length < 2 && <p>Até +{outings.length === 0 ? 5 : 2} de felicidade conforme os acertos. Humor Feliz por um mês.</p>}
     {last && <p role="status">Última saída · {last.hits ?? 0}/{RHYTHM_BEATS} acertos · Bônus de felicidade +{outingHappiness(career, last, last.hits ?? 0)}
@@ -181,12 +184,22 @@ export function OutingPanel({ career, busy, walletBusy, onAction }: {
       {warning && <label><input type="checkbox" checked={acceptedWarning === warning}
         onChange={(e) => setAcceptedWarning(e.target.checked ? warning : undefined)} /> {warning} Quero sair mesmo assim.</label>}
       <button type="button" disabled={Boolean(nightclubBlock || (warning && acceptedWarning !== warning))}
-        onClick={() => { void onAction((state) => startOuting(state, 'nightclub', late, acceptedWarning === warning)); }}>Ir à boate</button>
+        onClick={() => setConfirmNightclub(true)}>Ir à boate</button>
       {nightclubBlock && <p>{nightclubBlock}</p>}
     </fieldset>}
     <button type="button" disabled={busy || Boolean(friendsBlock)}
       onClick={() => { void onAction((state) => startOuting(state, 'friends')); }}>Encontrar amigos · Grátis</button>
     {friendsBlock && !pending && <p>{friendsBlock}</p>}
+    {confirmNightclub && !pending && <DecisionConfirmation title="Confirmar saída à boate" confirmLabel="Pagar entrada"
+      disabledReason={nightclubBlock ?? (warning && acceptedWarning !== warning ? warning : undefined)}
+      onClose={() => setConfirmNightclub(false)} onConfirm={async () => {
+        const saved = await onAction(state => startOuting(state, 'nightclub', late, acceptedWarning === warning));
+        if (!saved) throw Error('A entrada não foi registrada. Confira saldo e disponibilidade antes de tentar novamente.');
+      }}>
+      <p>Entrada de {walletMoney(nightclubPrice(career))} em saldo virtual. Pagamento único.</p>
+      <p>{late ? 'Voltar tarde acrescenta 8 de fadiga ao concluir a saída.' : 'Volta no horário habitual.'}</p>
+      {warning && <p>{warning}</p>}
+    </DecisionConfirmation>}
     {pending && <RhythmRound key={pending.id} outing={pending} busy={walletBusy} onAction={onAction} />}
   </section>;
 }

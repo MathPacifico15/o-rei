@@ -22,6 +22,16 @@ try {
   assert.equal(monthly.fame, 74);
   assert.equal(monthly.followers, 896_490);
   assert.equal(monthly.publicTrust, 42);
+  const changes = restored(monthly).metricChanges;
+  const source = { sourceId: 'press', cause: 'press', date: '2026-01-03' };
+  assert.deepEqual(changes.fame, { ...source, from: 70, to: 74 });
+  assert.deepEqual(changes.followers, { ...source, from: 996_100, to: 896_490 });
+  assert.deepEqual(changes.publicTrust, { ...source, from: 50, to: 42 });
+  assert.equal(changes.happiness.sourceId, 'mental-month:2026-01');
+  assert.equal(restored(createMentalPublicState()).metricChanges, undefined, 'legacy saves have no invented record');
+  assert.throws(() => restored({ ...monthly, metricChanges: { fame: { ...source, from: 74, to: 74 } } }));
+  const noChange = applyMentalPublicEvent(monthly, event('no-change', '2026-01-04', {}));
+  assert.deepEqual(noChange.metricChanges, changes, 'an unrelated observation does not replace the last real change');
   assert.strictEqual(openMentalPublicMonth(monthly, '2026-01'), monthly);
   for (const id of ['second', 'third', 'fourth']) {
     monthly = applyMentalPublicEvent(monthly, event(id, '2026-01-04', { followerPercent: -.15 }));

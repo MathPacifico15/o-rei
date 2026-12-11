@@ -72,12 +72,24 @@ const incidentSchema = incidentSourceSchema.extend({
 }).strict();
 export type PublicIncident = z.infer<typeof incidentSchema>;
 
+const metricChangesSchema = z.object({
+  happiness: metricChangeSchema(range100).optional(), fame: metricChangeSchema(range100).optional(),
+  followers: metricChangeSchema(index).optional(), publicTrust: metricChangeSchema(range100).optional(),
+}).strict();
+
+function metricChangeSchema(value: typeof range100) {
+  return z.object({
+    sourceId: identifier, cause: description, date: civilDate, from: value, to: value,
+  }).strict().refine(change => change.from !== change.to, 'Variação sem mudança');
+}
+
 export const mentalPublicSchema = z.object({
   version: z.literal(1),
   happiness: range100.refine((value) => Math.round(value * 10) === value * 10, 'Felicidade precisa ter uma casa decimal'),
   fame: range100,
   followers: index,
   publicTrust: range100,
+  metricChanges: metricChangesSchema.optional(),
   effects: z.array(effectSchema),
   personality: z.object({
     axes: z.object({ exposure: range100, discipline: range100, bond: range100, communication: range100 }).strict(),
@@ -127,6 +139,22 @@ export function createMentalPublicState(initial: { happiness?: number; fame?: nu
     incidents: [], obligations: [], appliedEventIds: [], appliedTrophyIds: [], month: null };
 }
 
+const trackedMetrics = ['happiness', 'fame', 'followers', 'publicTrust'] as const;
+type TrackedMetrics = Pick<MentalPublicState, typeof trackedMetrics[number]>;
+type MetricSource = Pick<NonNullable<NonNullable<MentalPublicState['metricChanges']>['fame']>, 'sourceId' | 'cause' | 'date'>;
+
+function updateMetrics(state: MentalPublicState, next: Partial<TrackedMetrics>, source: MetricSource): MentalPublicState {
+  const metricChanges = { ...state.metricChanges };
+  let changed = false;
+  for (const metric of trackedMetrics) {
+    const value = next[metric];
+    if (value === undefined || value === state[metric]) continue;
+    changed = true;
+    metricChanges[metric] = { ...source, from: state[metric], to: value };
+  }
+  return changed ? { ...state, ...next, metricChanges } : state;
+}
+
 function shiftMonth(month: string, offset: number): string {
   const [year, index] = month.split('-').map(Number);
   const result = new Date(Date.UTC(year, index - 1 + offset, 1)).toISOString().slice(0, 7);
@@ -142,8 +170,10 @@ export function openMentalPublicMonth(source: MentalPublicState, monthId: string
   for (;;) {
     const audienceTarget = Math.round(500 + 200 * state.fame ** 2);
     const followers = followerCount(state.followers + .20 * (audienceTarget - state.followers));
-    state = { ...state, happiness: roundHappiness(state.happiness + .15 * (65 - state.happiness)), followers,
-      month: { id: cursor, openingFollowers: followers, professionalHappinessApplied: 0 } };
+    const recovered = updateMetrics(state, {
+      happiness: roundHappiness(state.happiness + .15 * (65 - state.happiness)), followers,
+    }, { sourceId: 'mental-month:' + cursor, cause: 'Atualização mensal da carreira', date: cursor + '-01' });
+    state = { ...recovered, month: { id: cursor, openingFollowers: followers, professionalHappinessApplied: 0 } };
     if (cursor === target) return state;
     cursor = shiftMonth(cursor, 1);
   }
@@ -228,10 +258,12 @@ export function applyMentalPublicEvent(source: MentalPublicState, input: MentalP
     state.followers + Math.round(state.followers * event.followerPercent),
     Math.ceil(month.openingFollowers * .75), Math.min(Number.MAX_SAFE_INTEGER, Math.floor(month.openingFollowers * 1.25)),
   )) : state.followers;
-  return { ...state, happiness: roundHappiness(state.happiness + happinessDelta),
+  const updated = updateMetrics(state, {
+    happiness: roundHappiness(state.happiness + happinessDelta),
     fame: clamp(state.fame + (event.fameDelta ?? 0), 0, 100), followers,
     publicTrust: clamp(state.publicTrust + (event.publicTrustDelta ?? 0), 0, 100),
-    effects,
+  }, { sourceId: event.id, cause: event.cause, date: event.date });
+  return { ...updated, effects,
     personality: applyPersonality(state.personality, event.kind === 'marriage' || event.kind === 'child_arrival' ? undefined : event.personality),
     appliedEventIds: [...state.appliedEventIds, event.id],
     appliedTrophyIds: event.trophyId ? [...state.appliedTrophyIds, event.trophyId] : state.appliedTrophyIds,

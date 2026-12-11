@@ -1,9 +1,14 @@
 // Run after npm run build:local using the installed Chrome browser.
 import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { routeLocalBuild } from './browser-local-build.mjs';
 import { createServer, preview } from 'vite';
 import { chromium } from 'playwright';
 
-const data = await createServer({ configFile: false, server: { middlewareMode: true, watch: null } });
+const origin = 'http://127.0.0.1:4288';
+const output = process.env.O_REI_QA_OUTPUT;
+const data = await createServer({ configFile: false, server: { middlewareMode: true, watch: null, ws: false } });
 let browser, server;
 try {
   const { initialCareerClubs } = await data.ssrLoadModule('/game/catalog.ts');
@@ -17,6 +22,8 @@ try {
   mental = registerPublicObligation(mental, { id: 'test-contract', establishedAt: '2026-03-02', maxCost: 100, cause: 'Prazo combinado' });
   mental = openPublicIncident(mental, { id: 'test-story', date: '2026-03-10', cause: 'Alegação de atraso', evidence: 'unverified', personIds: ['npc:jornalista'], reach: 'national', severity: 3, obligationId: 'test-contract' });
   mental = advancePublicIncident(mental, 'test-story', { id: 'publish-test', date: '2026-03-12', type: 'publish' });
+  mental = openPublicIncident(mental, { id: 'recorded-story', date: '2026-03-11', cause: 'Entrevista arquivada',
+    evidence: 'recorded', evidenceRef: 'fixture:press', personIds: ['npc:jornalista'], reach: 'local', severity: 1 });
   const player = { id: 'mental-ui-test', name: 'Atleta Teste', nationality: 'Brasil', position: 'ATA', preferredFoot: 'Direito',
     heightCm: 180, shirtNumber: 9, age: 23, clubId: 'santos', attributes: baseAttributes(), form: 70, fame: mental.fame,
     happiness: mental.happiness, followers: mental.followers, salary: 40_000, marketValue: 800_000, games: 0, goals: 0, assists: 0,
@@ -27,43 +34,98 @@ try {
     leagueAssignments: Object.fromEntries(initialCareerClubs.map((club) => [club.id, club.leagueId])), leagueTables: {},
     shop: { ownedPermanent: [], activeSeasonal: [], freeUses: [] }, nationalTeam: { games: 0, goals: 0, assists: 0, titles: [] },
     originCountry: 'Brasil', highestOvr: computeOvr(player), mentalPublic: mental };
-  const raw = JSON.stringify({ version: 8, career, flow: { screen: 'career', lastResult: null, event: null, eventQueue: [], seasonSummary: false,
-    seasonConsequences: [], upgradeReady: false, activeGame: null, gameAttempt: 0, finalQueue: [], celebration: null } });
+  const fixture = (value) => JSON.stringify({ version: 8, career: value, flow: { screen: 'career',
+    lastResult: null, event: null, eventQueue: [], seasonSummary: false, seasonConsequences: [], upgradeReady: false,
+    activeGame: null, gameAttempt: 0, finalQueue: [], celebration: null } });
+  const raw = fixture(career);
   decodeSave(raw);
-  server = await preview({ configFile: 'vite.local.config.ts', preview: { host: '127.0.0.1', port: 4288, strictPort: true } });
+  if (!process.env.O_REI_BROWSER_BUILD)
+    server = await preview({ configFile: 'vite.local.config.ts', preview: { host: '127.0.0.1', port: 4288, strictPort: true } });
   browser = await chromium.launch({ channel: 'chrome', headless: true });
-  const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 844 } });
-  await context.addInitScript((save) => { if (!localStorage.getItem('o-rei-career')) localStorage.setItem('o-rei-career', save); }, raw);
-  const page = await context.newPage();
-  const errors = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto('http://127.0.0.1:4288/');
-  await page.getByRole('button', { name: 'CONTINUAR CARREIRA' }).tap();
-  const panel = page.getByRole('region', { name: 'Bem-estar e imagem pública' });
-  const mood = panel.getByRole('definition').filter({ hasText: 'Sob pressão' });
-  await mood.waitFor();
-  assert.match(await panel.locator('.mental-public__cause').innerText(), /Entrevista em apuração.*Expira em/);
-  assert.equal(await panel.getByText('896.490', { exact: true }).count(), 1);
-  assert.equal(await panel.getByRole('meter', { name: 'Confiança pública' }).getAttribute('value'), '42');
-  const why = panel.getByText('Por que estou assim?', { exact: true });
+  if (output) await mkdir(output, { recursive: true });
+
+  async function profile(save, width, reducedMotion = 'no-preference') {
+    const context = await browser.newContext({ hasTouch: true, viewport: { width, height: 844 }, reducedMotion });
+    await context.addInitScript((value) => {
+      if (!localStorage.getItem('o-rei-career')) localStorage.setItem('o-rei-career', value);
+    }, save);
+    await routeLocalBuild(context, origin);
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto(origin);
+    return { context, page, errors };
+  }
+
+  async function life(page) {
+    await page.getByRole('button', { name: 'CONTINUAR CARREIRA' }).tap();
+    if (!await page.getByRole('region', { name: 'Bem-estar', exact: true }).isVisible()) {
+      await page.getByRole('button', { name: 'Vida', exact: true }).tap();
+    }
+    await page.getByRole('region', { name: 'Mídia', exact: true }).waitFor();
+  }
+
+  const { context, page, errors } = await profile(raw, 390);
+  await life(page);
+  const wellbeing = page.getByRole('region', { name: 'Bem-estar', exact: true });
+  const media = page.getByRole('region', { name: 'Mídia', exact: true });
+  await wellbeing.getByText('Sob pressão', { exact: true }).waitFor();
+  const impact = wellbeing.locator('.mental-public__cause');
+  assert.equal(await impact.getAttribute('data-effect-id'), 'press-test');
+  assert.deepEqual(await impact.locator('time').evaluateAll(nodes => nodes.map(node => node.dateTime)), ['2026-03-10', '2026-04-01']);
+  assert.match(await impact.innerText(), /Entrevista em apuração.*Expira em/);
+  assert.match(await wellbeing.locator('.mental-public__impact').innerText(), /−1 técnico/);
+  assert.equal(await media.getByText('896.490', { exact: true }).count(), 1);
+  assert.match(await media.locator('[data-metric=fame]').innerText(), /Em alta \+4/);
+  assert.match(await media.locator('[data-metric=followers]').innerText(), /Em queda −99\.610/);
+  assert.match(await media.locator('[data-metric=publicTrust]').innerText(), /Em queda −8/);
+  assert.equal(await media.getByRole('meter', { name: 'Confiança pública' }).getAttribute('value'), '42');
+  for (const key of ['fame', 'followers', 'publicTrust']) {
+    assert.match(await media.locator('[data-metric=' + key + ']').innerText(), /Entrevista em apuração/);
+  }
+  const why = wellbeing.getByText('Por que estou assim?', { exact: true });
   await why.focus();
   await why.press('Enter');
-  assert.ok(await panel.getByText('Título continental', { exact: true }).isVisible());
-  assert.ok(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth + 1));
-  const respond = panel.getByRole('button', { name: 'Contestar a alegação' });
-  assert.ok(await respond.isVisible());
+  assert.ok(await wellbeing.getByText('Título continental', { exact: true }).isVisible());
+  assert.ok(await wellbeing.getByText('Latente', { exact: true }).isVisible());
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  const incident = media.getByRole('article', { name: 'Alegação de atraso' });
+  const recorded = media.getByRole('article', { name: 'Entrevista arquivada' });
+  assert.ok(await incident.getByText('Alegação sem evidência verificada', { exact: true }).isVisible());
+  assert.ok(await recorded.getByText('Evidência registrada', { exact: true }).isVisible());
+  assert.ok(await recorded.getByText('Rumor', { exact: true }).isVisible());
+  const respond = incident.getByRole('button', { name: 'Contestar a alegação' });
   assert.ok((await respond.boundingBox()).height >= 44);
-  assert.ok(await panel.getByText(/Prazo combinado.*Custo máximo/).isVisible());
+  assert.ok(await incident.getByText(/Prazo combinado.*Custo máximo/).isVisible());
+  if (output) await media.locator('.mental-public__metrics').screenshot({ path: join(output, 'midia-metricas-390.png') });
   await respond.tap();
-  await page.waitForFunction(() => JSON.parse(localStorage.getItem('o-rei-career')).career.mentalPublic.incidents[0].response === 'deny');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('o-rei-career')).career.mentalPublic.incidents
+    .find(item => item.id === 'test-story').response === 'deny');
   const before = await page.evaluate(() => JSON.parse(localStorage.getItem('o-rei-career')).career.mentalPublic);
   await page.reload();
-  await page.getByRole('button', { name: 'CONTINUAR CARREIRA' }).tap();
-  await mood.waitFor();
+  await life(page);
+  await wellbeing.getByText('Sob pressão', { exact: true }).waitFor();
   const after = await page.evaluate(() => JSON.parse(localStorage.getItem('o-rei-career')).career.mentalPublic);
   assert.deepEqual(after, before);
+  assert.equal(await wellbeing.locator('.mental-public__cause').getAttribute('data-effect-id'), 'press-test');
   assert.deepEqual(errors, []);
-  console.log('Mental public UI: keyboard disclosure, visible cause/latency and obligation, touch response, and unchanged mental/media save after reload.');
+  await context.close();
+
+  const april = openMentalPublicMonth(mental, '2026-04');
+  const future = fixture({ ...career, lastCalendarDate: '2026-04-02', mentalPublic: april,
+    player: { ...player, happiness: april.happiness, followers: april.followers } });
+  decodeSave(future);
+  const later = await profile(future, 320, 'reduce');
+  await life(later.page);
+  const resumed = later.page.getByRole('region', { name: 'Bem-estar', exact: true });
+  await resumed.getByText('Eufórico', { exact: true }).waitFor();
+  assert.equal(await resumed.locator('.mental-public__cause').getAttribute('data-effect-id'), 'continental');
+  assert.equal(await resumed.getByText('Sob pressão', { exact: true }).count(), 0);
+  assert.equal(await later.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  assert.deepEqual(later.errors, []);
+  if (output) await resumed.screenshot({ path: join(output, 'bem-estar-apos-vigencia-320.png') });
+  await later.context.close();
+  console.log('Vida/Bem-estar e Mídia: teclado, toque, alta de fama e queda de seguidores, origem, rumor e evidência, validade em 390/320 px e recarga passaram.');
 } finally {
   await browser?.close();
   if (server) await new Promise((resolve) => server.httpServer.close(resolve));

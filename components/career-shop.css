@@ -1,0 +1,81 @@
+.ore-panel.ore-shop .ore-shop-wallet > div:first-child {
+  border-color: var(--ui-border-control);
+  background: var(--ui-surface-raised);
+}
+.ore-shop-wallet dd[data-wallet-balance] { color: var(--ui-accent); font-variant-numeric: tabular-nums; }
+.ore-shop .ore-shop-success {
+  padding: var(--ui-space-3);
+  background: var(--ui-surface-raised);
+  color: var(--ui-text);
+  border-inline-start: 3px solid var(--ui-accent);
+}
+.ore-shop .ore-catalog {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: var(--ui-space-3);
+}
+.ore-shop .ore-product {
+  background: var(--ui-primary);
+  border-color: var(--ui-border-control);
+  border-radius: var(--ore-radius);
+  grid-template-rows: auto 1fr;
+}
+.ore-shop .ore-product-media {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 3 / 2;
+  background: var(--ui-secondary);
+  border-bottom: 1px solid var(--ore-line);
+}
+.ore-shop .ore-product-media img { position: absolute; inset: 0; }
+.ore-product-fallback {
+  color: var(--ui-accent);
+  font: 400 2rem/1 var(--ore-heading);
+}
+.ore-shop .ore-product-info {
+  display: flex;
+  flex-direction: column;
+}
+.ore-shop .ore-product-info > button { margin-top: auto; }
+.ore-shop .ore-product-info header { min-width: 0; overflow-wrap: anywhere; }
+.ore-shop .ore-product-info header small { color: var(--ui-text-muted); font-size: .74rem; font-weight: 700; }
+.ore-shop .ore-product-status {
+  justify-self: start;
+  padding: var(--ui-space-1) var(--ui-space-2);
+  border: 1px solid var(--ui-border-control);
+  border-radius: 4px;
+  background: var(--ui-secondary);
+  color: var(--ui-text);
+  font-size: .78rem;
+  font-weight: 700;
+}
+.ore-shop .ore-product-status[data-product-status="Ativo"],
+.ore-shop .ore-product-status[data-product-status="Adquirido"] { color: var(--ui-accent); }
+.ore-shop .ore-product-reason { color: var(--ui-text-muted); font-size: .84rem; }
+.ore-shop .ore-product-details > div, .ore-confirmation .ore-product-details > div {
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+  min-width: 0;
+  padding-block: var(--ui-space-1);
+  border-bottom: 1px solid var(--ore-line);
+  overflow-wrap: anywhere;
+}
+.ore-confirmation .ore-product-details { margin-block: var(--ui-space-3); }
+.ore-confirmation .ore-product-details dt, .ore-confirmation .ore-product-details dd { margin: 0; }
+.ore-confirmation .ore-product-details dt { color: var(--ui-text-muted); }
+.ore-confirmation .ore-product-details dd { color: var(--ui-text); }
+.ore-shop .ore-ledger-entry header { gap: var(--ui-space-2); align-items: start; }
+.ore-shop .ore-ledger-entry header h3 { overflow-wrap: anywhere; }
+.ore-shop .ore-ledger-entry header p { font-size: .82rem; }
+.ore-shop .ore-ledger-amount { font-weight: 750; font-variant-numeric: tabular-nums; }
+.ore-shop .ore-ledger-amount[data-direction="credit"] { color: var(--ui-success); }
+.ore-shop .ore-ledger-amount[data-direction="debit"] { color: var(--ui-danger); }
+.ore-shop .ore-ledger-ids { background: var(--ui-secondary); }
+
+.ore-outing > header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--ui-space-2);
+}
+.ore-outing > header time { color: var(--ui-text-muted); font-size: .84rem; }

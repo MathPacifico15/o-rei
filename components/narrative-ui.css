@@ -1,0 +1,122 @@
+.narrative-person {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  gap: var(--ui-space-2) var(--ui-space-3);
+  align-items: center;
+  min-width: 0;
+}
+.narrative-person__initials {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  aspect-ratio: 1;
+  border: 1px solid var(--ui-border-control);
+  border-radius: var(--ore-radius);
+  background: var(--ui-surface-raised);
+  color: var(--ui-accent);
+  font: 400 1.1rem/1 var(--ore-heading);
+}
+.narrative-person__name { min-width: 0; overflow-wrap: anywhere; }
+.narrative-person__name b { display: block; color: var(--ui-text); font-size: 1.02rem; }
+.narrative-person__name small { display: block; color: var(--ui-text-muted); font-size: .84rem; }
+.narrative-tag {
+  max-width: 11rem;
+  padding: var(--ui-space-1) var(--ui-space-2);
+  border: 1px solid var(--ui-border-control);
+  border-radius: var(--ore-radius);
+  background: var(--ui-secondary);
+  color: var(--ui-text);
+  font-weight: 650;
+  font-size: .73rem;
+  overflow-wrap: anywhere;
+}
+.narrative-person + .narrative-facts { margin-top: var(--ui-space-2); }
+.narrative-history-entry {
+  display: grid;
+  grid-template-columns: minmax(5.65rem, auto) minmax(0, 1fr);
+  gap: var(--ui-space-2);
+  align-items: start;
+  border-top: 1px solid var(--ore-line);
+  padding-block: var(--ui-space-2);
+  overflow-wrap: anywhere;
+}
+.narrative-history-entry time { color: var(--ui-text-muted); font-size: .8rem; }
+.narrative-history-entry small { display: block; color: var(--ui-text-muted); }
+.narrative-person-nav { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); }
+.ore-life .narrative-person-nav a {
+  display: inline-flex; align-items: center; min-height: 44px; padding-inline: var(--ui-space-2);
+  border: 1px solid var(--ui-border-control); border-radius: var(--ore-radius);
+  background: var(--ui-secondary); color: var(--ui-accent); text-decoration: none; font-weight: 700;
+}
+:where(.ore-life, .narrative-scene, .ore-family-arrival) :is(a, button, select, input, summary):focus-visible {
+  outline: var(--ui-focus-ring);
+  outline-offset: 3px;
+}
+.narrative-section { scroll-margin-top: var(--ui-space-4); }
+.ore-life .narrative-record { background: var(--ui-primary); overflow-wrap: anywhere; }
+.ore-life .narrative-record details { background: var(--ui-secondary); }
+.ore-life .narrative-record details > summary { min-height: 44px; }
+.ore-life .narrative-status {
+  padding: var(--ui-space-3);
+  border-inline-start: 3px solid var(--ui-accent);
+  background: var(--ui-primary);
+}
+.ore-life .narrative-action-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: var(--ui-space-2);
+  border: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+.narrative-action-group legend { color: var(--ui-text-muted); padding-block: var(--ui-space-2); }
+.narrative-action-group button { text-align: start; }
+.narrative-action-group small { display: block; color: inherit; }
+
+html:root body .narrative-scene,
+html:root body .ore-family-arrival {
+  padding: clamp(var(--ui-space-3), 3vw, var(--ui-space-5));
+  background: var(--ui-primary);
+  color: var(--ui-text);
+}
+.narrative-scene h3, .ore-family-arrival h3 {
+  font: 400 clamp(1.35rem, 3.5vw, 1.85rem)/1.15 var(--ore-heading);
+  margin: var(--ui-space-1) 0 var(--ui-space-3);
+  overflow-wrap: anywhere;
+}
+.narrative-scene .narrative-scene__card, .ore-family-arrival form {
+  display: grid;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-3);
+  margin-block: var(--ui-space-3);
+  border: 1px solid var(--ore-line);
+  border-radius: var(--ore-radius);
+  background: var(--ui-secondary);
+  min-width: 0;
+}
+.narrative-scene .narrative-scene__card p { margin: 0; }
+.narrative-scene fieldset { min-inline-size: 0; }
+.narrative-scene fieldset button { text-align: start; }
+.narrative-scene label, .ore-family-arrival label { color: var(--ui-text); font-weight: 700; }
+.narrative-scene :is(button, select), .ore-family-arrival :is(button, input) { min-height: 44px; max-width: 100%; }
+.ore-family-arrival { width: min(100% - 24px, 42rem); margin: var(--ui-space-3) auto; }
+.ore-family-arrival input {
+  width: 100%; border: 1px solid var(--ui-border-control); border-radius: var(--ore-radius);
+  padding: var(--ui-space-2); background: var(--ui-primary); color: var(--ui-text);
+}
+html:root body :is(.narrative-scene, .ore-family-arrival) .narrative-submit {
+  background: var(--ui-accent); color: var(--ui-text-on-accent); border-color: var(--ui-accent);
+}
+html:root body :is(.narrative-scene, .ore-family-arrival) .narrative-submit:disabled {
+  background: var(--ui-surface-raised); color: var(--ui-text-muted); border-color: var(--ui-border-control);
+}
+html:root body .narrative-scene .narrative-request-error,
+html:root body .ore-family-arrival .narrative-request-error { color: var(--ui-danger); }
+@media (max-width: 460px) {
+  .narrative-person { grid-template-columns: 44px minmax(0, 1fr); }
+  .narrative-person .narrative-tag { grid-column: 2; justify-self: start; }
+  .narrative-scene .narrative-submit, .ore-family-arrival .narrative-submit { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html:root body :is(.narrative-scene, .ore-family-arrival, .ore-life .narrative-record) { animation: none; transition: none; }
+}

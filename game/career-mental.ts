@@ -123,8 +123,13 @@ export function advanceCareerMedia(career: CareerState, date: string): CareerSta
     let result = advancePublicIncident(mental, incident.id, action === 'apply_consequence'
       ? { ...command, type: action, outcome: incident.evidence === 'recorded' ? 'confirmed' : 'contested', cost }
       : { ...command, type: action });
-    if (action === 'apply_consequence' && result.publicTrust < mental.publicTrust && activeSubscription(state, 'publicista', date))
-      result = { ...result, publicTrust: mental.publicTrust - (mental.publicTrust - result.publicTrust) * .8 };
+    if (action === 'apply_consequence' && result.publicTrust < mental.publicTrust && activeSubscription(state, 'publicista', date)) {
+      const publicTrust = mental.publicTrust - (mental.publicTrust - result.publicTrust) * .8;
+      const trend = result.metricChanges?.publicTrust;
+      result = { ...result, publicTrust, ...(trend && {
+        metricChanges: { ...result.metricChanges, publicTrust: { ...trend, to: publicTrust } },
+      }) };
+    }
     state = withCareerMental(state, result);
     if (!cost || result === mental) continue;
     state = postWallet(state, { id: `media-cost:${incident.id}`, date, kind: 'media', sourceId: incident.id, amount: -cost });
